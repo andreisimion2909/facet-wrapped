@@ -1,0 +1,660 @@
+import { getMapMeta, normalizeMapName } from './maps';
+import type {
+  ArchetypeResult,
+  ArchetypeTraits,
+  MapSummary,
+  NormalizedMatch,
+  PlayerProfile,
+  RivalRecord,
+  TeammateRecord,
+  TimeBucket,
+  TimeRange,
+  WrappedData,
+  WrappedOverview,
+} from '@/types/wrapped';
+
+export interface AnalyticsInput {
+  source: 'live' | 'demo';
+  range: TimeRange;
+  profile: PlayerProfile;
+  matches: NormalizedMatch[];
+  teammates?: TeammateRecord[];
+  rivals?: RivalRecord[];
+  lifetimeFallback?: {
+    matches?: number;
+    wins?: number;
+    winRate?: number;
+    kd?: number;
+    hsPercent?: number;
+    longestWinStreak?: number;
+  };
+}
+
+/**
+ * Converts a Unix timestamp in seconds or milliseconds to milliseconds.
+ */
+export function normalizeTimestampMs(ts: number | string | undefined | null): number {
+  const num = typeof ts === 'string' ? Number(ts) : ts;
+  if (!num || !Number.isFinite(num) || num <= 0) {
+    return 0;
+  }
+  return num < 1e12 ? Math.round(num * 1000) : Math.round(num);
+}
+
+/**
+ * Parses numeric strings from FACEIT stats payloads safely without returning NaN.
+ */
+export function safeNum(value: number | string | undefined | null, fallback = 0): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : fallback;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.replace('%', '').trim();
+    const parsed = Number.parseFloat(cleaned);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+}
+
+function clamp(value: number, min = 0, max = 100): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function roundTo(value: number, decimals = 2): number {
+  if (!Number.isFinite(value)) return 0;
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function computeOverview(
+  matches: NormalizedMatch[],
+  lifetimeFallback?: AnalyticsInput['lifetimeFallback']
+): WrappedOverview {
+  if (matches.length === 0) {
+    const fbMatches = lifetimeFallback?.matches ?? 0;
+    const fbWins = lifetimeFallback?.wins ?? 0;
+    return {
+      matches: fbMatches,
+      wins: fbWins,
+      losses: Math.max(0, fbMatches - fbWins),
+      winRate: fbMatches > 0 ? roundTo((fbWins / fbMatches) * 100, 1) : (lifetimeFallback?.winRate ?? 0),
+      rounds: fbMatches * 22,
+      estimatedHours: roundTo((fbMatches * 38) / 60, 1),
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      kd: lifetimeFallback?.kd ?? 0,
+      kr: 0,
+      adr: 0,
+      headshots: 0,
+      hsPercent: lifetimeFallback?.hsPercent ?? 0,
+      mvps: 0,
+      tripleKills: 0,
+      quadroKills: 0,
+      pentaKills: 0,
+      hasAdrData: false,
+    };
+  }
+
+  let wins = 0;
+  let rounds = 0;
+  let kills = 0;
+  let deaths = 0;
+  let assists = 0;
+  let headshots = 0;
+  let hsSum = 0;
+  let adrSum = 0;
+  let adrCount = 0;
+  let krSum = 0;
+  let mvps = 0;
+  let tripleKills = 0;
+  let quadroKills = 0;
+  let pentaKills = 0;
+
+  for (const m of matches) {
+    if (m.won) wins += 1;
+    rounds += Math.max(0, m.rounds);
+    kills += Math.max(0, m.kills);
+    deaths += Math.max(0, m.deaths);
+    assists += Math.max(0, m.assists);
+    headshots += Math.max(0, m.headshots);
+    hsSum += Math.max(0, m.hsPercent);
+    krSum += Math.max(0, m.kr);
+    if (m.adr > 0) {
+      adrSum += m.adr;
+      adrCount += 1;
+    }
+    mvps += Math.max(0, m.mvps);
+    tripleKills += Math.max(0, m.tripleKills);
+    quadroKills += Math.max(0, m.quadroKills);
+    pentaKills += Math.max(0, m.pentaKills);
+  }
+
+  const totalMatches = matches.length;
+  const losses = totalMatches - wins;
+  const winRate = roundTo((wins / totalMatches) * 100, 1);
+  const kd = deaths > 0 ? roundTo(kills / deaths, 2) : roundTo(kills, 2);
+  const kr = rounds > 0 ? roundTo(kills / rounds, 2) : roundTo(krSum / totalMatches, 2);
+  const hasAdrData = adrCount > 0;
+  const adr = hasAdrData ? roundTo(adrSum / adrCount, 1) : 0;
+  const hsPercent =
+    kills > 0 && headshots > 0
+      ? roundTo((headshots / kills) * 100, 1)
+      : roundTo(hsSum / totalMatches, 1);
+
+  // Average CS2 match length ~38 mins (scales nicely with round count when available)
+  const totalMinutes = rounds > 0 ? rounds * 1.75 : totalMatches * 38;
+  const estimatedHours = roundTo(totalMinutes / 60, 1);
+
+  return {
+    matches: totalMatches,
+    wins,
+    losses,
+    winRate,
+    rounds,
+    estimatedHours,
+    kills,
+    deaths,
+    assists,
+    kd,
+    kr,
+    adr,
+    headshots,
+    hsPercent,
+    mvps,
+    tripleKills,
+    quadroKills,
+    pentaKills,
+    hasAdrData,
+  };
+}
+
+function computeMaps(matches: NormalizedMatch[]): WrappedData['maps'] {
+  if (matches.length === 0) {
+    return {
+      list: [],
+      mostPlayed: null,
+      bestMap: null,
+      worstMap: null,
+    };
+  }
+
+  const grouped = new Map<
+    string,
+    {
+      matches: number;
+      wins: number;
+      kills: number;
+      deaths: number;
+      adrSum: number;
+      adrCount: number;
+      hsSum: number;
+    }
+  >();
+
+  for (const m of matches) {
+    const mapName = normalizeMapName(m.map);
+    const entry = grouped.get(mapName) ?? {
+      matches: 0,
+      wins: 0,
+      kills: 0,
+      deaths: 0,
+      adrSum: 0,
+      adrCount: 0,
+      hsSum: 0,
+    };
+    entry.matches += 1;
+    if (m.won) entry.wins += 1;
+    entry.kills += m.kills;
+    entry.deaths += m.deaths;
+    if (m.adr > 0) {
+      entry.adrSum += m.adr;
+      entry.adrCount += 1;
+    }
+    entry.hsSum += m.hsPercent;
+    grouped.set(mapName, entry);
+  }
+
+  const list: MapSummary[] = Array.from(grouped.entries()).map(([map, agg]) => {
+    const meta = getMapMeta(map);
+    const losses = agg.matches - agg.wins;
+    return {
+      map,
+      matches: agg.matches,
+      wins: agg.wins,
+      losses,
+      winRate: roundTo((agg.wins / agg.matches) * 100, 1),
+      avgKd: agg.deaths > 0 ? roundTo(agg.kills / agg.deaths, 2) : roundTo(agg.kills, 2),
+      avgAdr: agg.adrCount > 0 ? roundTo(agg.adrSum / agg.adrCount, 1) : 0,
+      avgHsPercent: roundTo(agg.hsSum / agg.matches, 1),
+      accentColor: meta.accentColor,
+      callout: meta.callout,
+    };
+  });
+
+  list.sort((a, b) => b.matches - a.matches || b.winRate - a.winRate);
+
+  const mostPlayed = list[0] ?? null;
+  const eligible = list.filter((m) => m.matches >= 3);
+  const pool = eligible.length > 0 ? eligible : list;
+
+  const byBest = [...pool].sort(
+    (a, b) => b.winRate - a.winRate || b.avgKd - a.avgKd || b.matches - a.matches
+  );
+  const bestMap = byBest[0] ?? null;
+
+  const byWorst = [...pool].sort(
+    (a, b) => a.winRate - b.winRate || a.avgKd - b.avgKd || b.matches - a.matches
+  );
+  const worstMap =
+    byWorst.length > 1 || (byWorst[0] && bestMap && byWorst[0].map !== bestMap.map)
+      ? byWorst[0]
+      : null;
+
+  return {
+    list,
+    mostPlayed,
+    bestMap,
+    worstMap,
+  };
+}
+
+function computeStreaks(
+  sortedMatchesNewestFirst: NormalizedMatch[],
+  lifetimeLongestWin?: number
+): WrappedData['streaks'] {
+  if (sortedMatchesNewestFirst.length === 0) {
+    return {
+      longestWin: lifetimeLongestWin ?? 0,
+      longestLoss: 0,
+      current: null,
+      recentForm: [],
+    };
+  }
+
+  // Chronological order (oldest -> newest) for streak scanning
+  const chrono = [...sortedMatchesNewestFirst].reverse();
+  let longestWin = 0;
+  let longestLoss = 0;
+  let curWin = 0;
+  let curLoss = 0;
+
+  for (const m of chrono) {
+    if (m.won) {
+      curWin += 1;
+      curLoss = 0;
+      if (curWin > longestWin) longestWin = curWin;
+    } else {
+      curLoss += 1;
+      curWin = 0;
+      if (curLoss > longestLoss) longestLoss = curLoss;
+    }
+  }
+
+  const newest = sortedMatchesNewestFirst[0];
+  const streakType: 'W' | 'L' = newest.won ? 'W' : 'L';
+  let currentCount = 0;
+  for (const m of sortedMatchesNewestFirst) {
+    if ((m.won && streakType === 'W') || (!m.won && streakType === 'L')) {
+      currentCount += 1;
+    } else {
+      break;
+    }
+  }
+
+  const recentForm = sortedMatchesNewestFirst
+    .slice(0, 12)
+    .map((m): 'W' | 'L' => (m.won ? 'W' : 'L'));
+
+  return {
+    longestWin: Math.max(longestWin, lifetimeLongestWin ?? 0),
+    longestLoss,
+    current: { type: streakType, count: currentCount },
+    recentForm,
+  };
+}
+
+function computeBestMatch(matches: NormalizedMatch[]): NormalizedMatch | null {
+  if (matches.length === 0) return null;
+
+  let best = matches[0];
+  let bestScore = -Infinity;
+
+  for (const m of matches) {
+    // Weighted impact score favoring high kills, K/D, ADR, multi-kills, and wins
+    const score =
+      m.kills * 2.2 +
+      m.kd * 18 +
+      (m.adr > 0 ? m.adr * 0.35 : 0) +
+      m.mvps * 3 +
+      m.tripleKills * 4 +
+      m.quadroKills * 8 +
+      m.pentaKills * 15 +
+      (m.won ? 12 : 0);
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = m;
+    }
+  }
+
+  return best;
+}
+
+function computeTimeOfDay(matches: NormalizedMatch[]): WrappedData['timeOfDay'] {
+  const buckets: TimeBucket[] = [
+    { id: 'morning', label: 'Morning Grind', hoursLabel: '06:00–11:59', matches: 0, wins: 0, winRate: 0 },
+    { id: 'afternoon', label: 'Afternoon', hoursLabel: '12:00–17:59', matches: 0, wins: 0, winRate: 0 },
+    { id: 'prime', label: 'Prime Time', hoursLabel: '18:00–23:59', matches: 0, wins: 0, winRate: 0 },
+    { id: 'latenight', label: 'Late Night', hoursLabel: '00:00–05:59', matches: 0, wins: 0, winRate: 0 },
+  ];
+
+  for (const m of matches) {
+    if (!m.finishedAt) continue;
+    const hour = new Date(m.finishedAt).getUTCHours();
+    let idx = 2;
+    if (hour >= 6 && hour < 12) idx = 0;
+    else if (hour >= 12 && hour < 18) idx = 1;
+    else if (hour >= 18 && hour <= 23) idx = 2;
+    else idx = 3;
+
+    buckets[idx].matches += 1;
+    if (m.won) buckets[idx].wins += 1;
+  }
+
+  for (const b of buckets) {
+    b.winRate = b.matches > 0 ? roundTo((b.wins / b.matches) * 100, 1) : 0;
+  }
+
+  const withMinMatches = buckets.filter((b) => b.matches >= 3);
+  const pool = withMinMatches.length > 0 ? withMinMatches : buckets.filter((b) => b.matches > 0);
+
+  if (pool.length === 0) {
+    return { buckets, goldenHour: null, dangerZone: null };
+  }
+
+  const sortedHigh = [...pool].sort((a, b) => b.winRate - a.winRate || b.matches - a.matches);
+  const sortedLow = [...pool].sort((a, b) => a.winRate - b.winRate || b.matches - a.matches);
+
+  const goldenHour = sortedHigh[0] ?? null;
+  const dangerZone =
+    sortedLow[0] && goldenHour && sortedLow[0].id !== goldenHour.id ? sortedLow[0] : null;
+
+  return { buckets, goldenHour, dangerZone };
+}
+
+function computeSocial(
+  teammates: TeammateRecord[] = [],
+  rivals: RivalRecord[] = []
+): WrappedData['social'] {
+  const frequentDuos = teammates.filter((t) => t.matches >= 2);
+  const duoPool = frequentDuos.length > 0 ? frequentDuos : teammates;
+
+  const mostPlayedWith =
+    [...duoPool].sort((a, b) => b.matches - a.matches || b.winRate - a.winRate)[0] ?? null;
+
+  const eligibleBestDuo = teammates.filter((t) => t.matches >= 3);
+  const bestDuoPool = eligibleBestDuo.length > 0 ? eligibleBestDuo : duoPool;
+  const bestDuo =
+    [...bestDuoPool].sort((a, b) => b.winRate - a.winRate || b.matches - a.matches)[0] ?? null;
+
+  const nemesisPool = rivals.filter((r) => r.matches >= 2 && r.lossesAgainst >= 2);
+  const nemesis =
+    [...nemesisPool].sort(
+      (a, b) => b.lossesAgainst - a.lossesAgainst || b.lossRate - a.lossRate
+    )[0] ??
+    [...rivals].sort((a, b) => b.lossesAgainst - a.lossesAgainst)[0] ??
+    null;
+
+  const isSoloWarrior = !mostPlayedWith || mostPlayedWith.matches < 2;
+
+  return {
+    bestDuo,
+    mostPlayedWith,
+    nemesis,
+    isSoloWarrior,
+  };
+}
+
+function computeTraits(
+  overview: WrappedOverview,
+  maps: WrappedData['maps'],
+  matches: NormalizedMatch[]
+): ArchetypeTraits {
+  const firepower = clamp(
+    (overview.kd / 1.55) * 60 + (overview.hasAdrData ? (overview.adr / 105) * 40 : (overview.kr / 0.9) * 40)
+  );
+  const precision = clamp((overview.hsPercent / 68) * 100);
+  const impact = clamp(
+    (overview.winRate / 65) * 55 +
+      ((overview.tripleKills + overview.quadroKills * 2 + overview.pentaKills * 4) /
+        Math.max(1, overview.matches)) *
+        45
+  );
+
+  // Consistency based on K/D variance across matches
+  let consistency = clamp((overview.winRate / 60) * 65 + 20);
+  if (matches.length >= 4) {
+    const meanKd = matches.reduce((s, m) => s + m.kd, 0) / matches.length;
+    const variance =
+      matches.reduce((s, m) => s + (m.kd - meanKd) ** 2, 0) / matches.length;
+    const stdDev = Math.sqrt(variance);
+    consistency = clamp(100 - stdDev * 65 + (overview.winRate >= 50 ? 10 : 0));
+  }
+
+  const activeMaps = maps.list.filter((m) => m.matches >= 2).length;
+  const topMapShare =
+    maps.mostPlayed && overview.matches > 0
+      ? maps.mostPlayed.matches / overview.matches
+      : 1;
+  const versatility = clamp(activeMaps * 14 + (1 - topMapShare) * 45);
+
+  return {
+    firepower,
+    precision,
+    consistency,
+    impact,
+    versatility,
+  };
+}
+
+function classifyArchetype(
+  profile: PlayerProfile,
+  overview: WrappedOverview,
+  maps: WrappedData['maps'],
+  streaks: WrappedData['streaks'],
+  timeOfDay: WrappedData['timeOfDay'],
+  social: WrappedData['social'],
+  traits: ArchetypeTraits
+): ArchetypeResult {
+  const topMap = maps.mostPlayed;
+  const topMapShare =
+    topMap && overview.matches > 0 ? topMap.matches / overview.matches : 0;
+  const lateNight = timeOfDay.buckets.find((b) => b.id === 'latenight');
+  const lateNightShare =
+    lateNight && overview.matches > 0 ? lateNight.matches / overview.matches : 0;
+
+  const multiKills = overview.tripleKills + overview.quadroKills + overview.pentaKills;
+  const multiKillRate = overview.matches > 0 ? multiKills / overview.matches : 0;
+
+  const highlights: string[] = [];
+
+  if (topMap && topMapShare >= 0.42) {
+    highlights.push(
+      `${Math.round(topMapShare * 100)}% of your matches were on ${topMap.map} (${topMap.winRate}% WR).`
+    );
+  } else if (maps.bestMap) {
+    highlights.push(
+      `Your deadliest playground was ${maps.bestMap.map} with a ${maps.bestMap.winRate}% win rate.`
+    );
+  }
+
+  if (timeOfDay.dangerZone && timeOfDay.goldenHour) {
+    highlights.push(
+      `You win ${timeOfDay.goldenHour.winRate}% in ${timeOfDay.goldenHour.label} vs ${timeOfDay.dangerZone.winRate}% during ${timeOfDay.dangerZone.label}.`
+    );
+  } else if (streaks.longestWin >= 4) {
+    highlights.push(
+      `Unstoppable peak: you strung together a ${streaks.longestWin}-match win streak.`
+    );
+  }
+
+  if (social.bestDuo && !social.isSoloWarrior) {
+    highlights.push(
+      `With ${social.bestDuo.nickname}, your squad hit a ${social.bestDuo.winRate}% win rate across ${social.bestDuo.matches} maps.`
+    );
+  } else {
+    highlights.push(
+      `Pure solo-queue grit: ${overview.mvps} MVPs and ${overview.kills.toLocaleString()} frags earned on your own terms.`
+    );
+  }
+
+  // Deterministic priority rules
+  if (overview.kd >= 1.28 && overview.winRate >= 56 && profile.skillLevel >= 9) {
+    return {
+      id: 'final-boss',
+      title: 'THE FINAL BOSS',
+      subtitle: 'Server-Wide Raid Encounter',
+      badge: 'S-TIER CARRY',
+      accentColor: '#FF5500',
+      description:
+        'Opponents check the lobby before knife round and immediately regret queuing. Relentless firepower paired with winning impact.',
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  if (topMap && topMapShare >= 0.44) {
+    const mapUpper = topMap.map.toUpperCase();
+    return {
+      id: 'map-merchant',
+      title: `${mapUpper} MERCHANT`,
+      subtitle: 'One-Map Specialist',
+      badge: 'MAP ARCHITECT',
+      accentColor: topMap.accentColor,
+      description: `Why learn seven maps when you already own ${topMap.map}? You know every pixel line-up, timing, and pre-fire angle on the server.`,
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  if (lateNightShare >= 0.3 || (timeOfDay.dangerZone?.id === 'latenight' && (lateNight?.matches ?? 0) >= 6)) {
+    return {
+      id: 'midnight-gambler',
+      title: 'MIDNIGHT GAMBLER',
+      subtitle: 'After-Hours Elo Chaser',
+      badge: 'DEGEN QUEUE',
+      accentColor: '#FF3B5C',
+      description:
+        'You told yourself "one last win before bed" three hours ago. High-variance 2 AM lobbies are where your legend was forged.',
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  if (overview.hsPercent >= 56) {
+    return {
+      id: 'headshot-machine',
+      title: 'HEADSHOT MACHINE',
+      subtitle: 'Crosshair Placement Purist',
+      badge: 'TAP SURGEON',
+      accentColor: '#B8FF3B',
+      description: `A lethal ${overview.hsPercent}% headshot rate. Why spray body shots when first-bullet accuracy ends the duel instantly?`,
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  if ((overview.hasAdrData && overview.adr >= 88) || multiKillRate >= 0.95) {
+    return {
+      id: 'entry-demon',
+      title: 'ENTRY DEMON',
+      subtitle: 'First Contact Disruptor',
+      badge: 'SPACE CREATOR',
+      accentColor: '#FF5500',
+      description:
+        'First into the site, first to crack the defense open. Your multi-kill bursts and raw damage output turn stalemates into rounds.',
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  if (streaks.longestWin >= 6 || overview.winRate >= 55) {
+    return {
+      id: 'ice-cold-closer',
+      title: 'ICE-COLD CLOSER',
+      subtitle: 'High-Leverage Winner',
+      badge: 'CLUTCH GENE',
+      accentColor: '#FFB800',
+      description:
+        'Scoreboards do not tell the whole story—converting key rounds and closing out tight overtime maps is your signature.',
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  if (overview.assists >= overview.matches * 4.5 && overview.kd < 1.08) {
+    return {
+      id: 'unsung-anchor',
+      title: 'UNSUNG ANCHOR',
+      subtitle: 'Utility & Site Foundation',
+      badge: 'TEAM BACKBONE',
+      accentColor: '#38BDF8',
+      description:
+        'Flash assists, solo site holds, and selfless trades. Your teammates get the highlight clips because you set up the entire round.',
+      traits,
+      highlights: highlights.slice(0, 3),
+    };
+  }
+
+  return {
+    id: 'ranked-grinder',
+    title: 'RANKED GRINDER',
+    subtitle: 'Relentless Queue Veteran',
+    badge: 'IRON MENTAL',
+    accentColor: '#FF5500',
+    description:
+      'Win streak or tilt spiral, you stay locked in and hit Accept again. Consistency and pure rep volume keep your Elo climbing.',
+    traits,
+    highlights: highlights.slice(0, 3),
+  };
+}
+
+/**
+ * Computes the complete FACEIT Wrapped analytics payload from normalized match and player data.
+ */
+export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
+  const sortedMatches = [...input.matches].sort((a, b) => b.finishedAt - a.finishedAt);
+
+  const overview = computeOverview(sortedMatches, input.lifetimeFallback);
+  const maps = computeMaps(sortedMatches);
+  const streaks = computeStreaks(sortedMatches, input.lifetimeFallback?.longestWinStreak);
+  const bestMatch = computeBestMatch(sortedMatches);
+  const timeOfDay = computeTimeOfDay(sortedMatches);
+  const social = computeSocial(input.teammates, input.rivals);
+  const traits = computeTraits(overview, maps, sortedMatches);
+  const archetype = classifyArchetype(
+    input.profile,
+    overview,
+    maps,
+    streaks,
+    timeOfDay,
+    social,
+    traits
+  );
+
+  return {
+    source: input.source,
+    range: input.range,
+    generatedAt: new Date().toISOString(),
+    profile: input.profile,
+    overview,
+    maps,
+    streaks,
+    bestMatch,
+    timeOfDay,
+    social,
+    archetype,
+    matches: sortedMatches.slice(0, 25),
+  };
+}

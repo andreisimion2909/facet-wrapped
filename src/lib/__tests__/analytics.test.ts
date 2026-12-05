@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { computeWrappedAnalytics, normalizeTimestampMs, safeNum } from '../analytics';
+import { getDemoWrappedData, isDemoNickname } from '../demo-data';
+import { normalizeMapName } from '../maps';
+import type { NormalizedMatch, PlayerProfile } from '@/types/wrapped';
+
+const BASE_PROFILE: PlayerProfile = {
+  playerId: 'p-1',
+  nickname: 'TestPlayer',
+  avatar: '',
+  country: 'US',
+  elo: 2050,
+  skillLevel: 10,
+  region: 'NA',
+  activatedAt: '2022-01-01T00:00:00Z',
+};
+
+function makeMatch(overrides: Partial<NormalizedMatch> = {}): NormalizedMatch {
+  return {
+    matchId: 'm-1',
+    map: 'Mirage',
+    won: true,
+    score: '13 / 9',
+    rounds: 22,
+    kills: 22,
+    deaths: 14,
+    assists: 4,
+    kd: 1.57,
+    kr: 1.0,
+    adr: 92.4,
+    headshots: 11,
+    hsPercent: 50,
+    mvps: 4,
+    tripleKills: 1,
+    quadroKills: 0,
+    pentaKills: 0,
+    finishedAt: Date.UTC(2026, 5, 10, 20, 0, 0),
+    ...overrides,
+  };
+}
+
+test('normalizeMapName handles FACEIT raw map strings cleanly', () => {
+  assert.equal(normalizeMapName('de_mirage'), 'Mirage');
+  assert.equal(normalizeMapName('De_dust2'), 'Dust II');
+  assert.equal(normalizeMapName('de_inferno'), 'Inferno');
+  assert.equal(normalizeMapName('ancient'), 'Ancient');
+  assert.equal(normalizeMapName(''), 'Unknown');
+});
+
+test('normalizeTimestampMs converts seconds and milliseconds properly', () => {
+  assert.equal(normalizeTimestampMs(1700000000), 1700000000000);
+  assert.equal(normalizeTimestampMs(1700000000000), 1700000000000);
+  assert.equal(normalizeTimestampMs(null), 0);
+  assert.equal(safeNum('54.2%'), 54.2);
+  assert.equal(safeNum(undefined, 7), 7);
+});
+
+test('computeWrappedAnalytics handles zero matches gracefully without NaN', () => {
+  const result = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: BASE_PROFILE,
+    matches: [],
+    lifetimeFallback: { matches: 10, wins: 6, kd: 1.15, hsPercent: 48, longestWinStreak: 3 },
+  });
+
+  assert.equal(result.overview.matches, 10);
+  assert.equal(result.overview.winRate, 60);
+  assert.equal(result.maps.list.length, 0);
+  assert.equal(result.bestMatch, null);
+  assert.equal(result.social.isSoloWarrior, true);
+  assert.equal(Number.isNaN(result.overview.kd), false);
+});
+
+test('computeWrappedAnalytics handles missing ADR and computes streaks & archetypes', () => {
+  const matches: NormalizedMatch[] = [
+    makeMatch({ matchId: 'm1', map: 'Mirage', won: true, adr: 0, finishedAt: 1000 }),
+    makeMatch({ matchId: 'm2', map: 'Mirage', won: true, adr: 0, finishedAt: 2000 }),
+    makeMatch({ matchId: 'm3', map: 'Mirage', won: false, adr: 0, finishedAt: 3000 }),
+    makeMatch({ matchId: 'm4', map: 'Mirage', won: true, adr: 0, finishedAt: 4000 }),
+    makeMatch({ matchId: 'm5', map: 'Inferno', won: true, adr: 0, finishedAt: 5000 }),
+  ];
+
+  const result = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: { ...BASE_PROFILE, skillLevel: 7 },
+    matches,
+  });
+
+  assert.equal(result.overview.hasAdrData, false);
+  assert.equal(result.overview.adr, 0);
+  assert.equal(result.streaks.longestWin, 2);
+  assert.equal(result.streaks.current?.type, 'W');
+  assert.equal(result.streaks.current?.count, 2);
+  assert.equal(result.archetype.id, 'map-merchant');
+  assert.equal(result.archetype.title, 'MIRAGE MERCHANT');
+});
+
+test('demo data generator creates deterministic profiles with distinct archetypes', () => {
+  assert.equal(isDemoNickname('s1mple_demo'), true);
+  assert.equal(isDemoNickname('S1MPLE_DEMO'), true);
+  assert.equal(isDemoNickname('random_unknown_player'), false);
+
+  const s1mple50 = getDemoWrappedData('s1mple_demo', '50');
+  const s1mple100 = getDemoWrappedData('s1mple_demo', '100');
+  const mirage = getDemoWrappedData('MirageMerchant', '100');
+  const midnight = getDemoWrappedData('MidnightTilter', '100');
+
+  assert.equal(s1mple50.overview.matches, 50);
+  assert.equal(s1mple100.overview.matches, 100);
+  assert.equal(mirage.archetype.title, 'MIRAGE MERCHANT');
+  assert.equal(midnight.archetype.id, 'midnight-gambler');
+});
