@@ -2,10 +2,13 @@ import {
   computeWrappedAnalytics,
   normalizeTimestampMs,
   safeNum,
+  selectBestMatch,
   type LifetimeAggregate,
 } from './analytics';
 import { getMapMeta, normalizeMapName } from './maps';
 import type {
+  AdvancedCombatStats,
+  BestMatchDetails,
   MapSummary,
   NormalizedMatch,
   PlayerProfile,
@@ -569,16 +572,165 @@ async function fetchMatchesForRange(
   return inYear.length > 0 ? inYear : sorted;
 }
 
+interface FaceitSingleMatchStatsResponse {
+  rounds?: Array<{
+    teams?: Array<{
+      players?: Array<{
+        player_id?: string;
+        player_stats?: Record<string, unknown>;
+      }>;
+    }>;
+  }>;
+}
+
+/**
+ * Normalizes rate strings that may be fractional ("0.54") or percentage ("54%" / "54") into 0..100.
+ */
+export function parseRatePercent(raw: unknown): number {
+  if (raw === undefined || raw === null) return 0;
+  const rawStr = String(raw).trim();
+  if (!rawStr) return 0;
+  const hasPct = rawStr.includes('%');
+  const num = safeNum(rawStr, 0);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  const scaled = !hasPct && num <= 1 ? num * 100 : num;
+  return Math.min(100, Math.max(0, Math.round(scaled * 10) / 10));
+}
+
+/**
+ * Extracts CS2 clutch, entry, utility, and flash stats from FACEIT /stats/cs2 lifetime or segments.
+ */
+export function extractAdvancedStats(
+  statsPayload: FaceitLifetimeStatsResponse | null
+): AdvancedCombatStats | null {
+  if (!statsPayload) return null;
+
+  const lt = statsPayload.lifetime ?? {};
+  const overallSeg =
+    statsPayload.segments?.find((s) =>
+      ['lifetime', 'overall', 'all'].includes((s.label ?? '').toLowerCase())
+    )?.stats ?? {};
+
+  const pick = (...keys: string[]): unknown => {
+    for (const k of keys) {
+      if (lt[k] !== undefined && lt[k] !== null && String(lt[k]).trim() !== '') {
+        return lt[k];
+      }
+      if (
+        overallSeg[k] !== undefined &&
+        overallSeg[k] !== null &&
+        String(overallSeg[k]).trim() !== ''
+      ) {
+        return overallSeg[k];
+      }
+    }
+    return undefined;
+  };
+
+  const clutch1v1Wins = safeNum(pick('Total 1v1 Wins', '1v1 Wins', '1v1Wins') as string);
+  const clutch1v1Count = safeNum(pick('Total 1v1 Count', '1v1 Count', '1v1Count') as string);
+  const clutch1v1Raw = parseRatePercent(pick('1v1 Win Rate', 'Match 1v1 Win Rate'));
+  const clutch1v1WinRate =
+    clutch1v1Raw > 0
+      ? clutch1v1Raw
+      : clutch1v1Count > 0
+        ? Math.round((clutch1v1Wins / clutch1v1Count) * 1000) / 10
+        : 0;
+
+  const clutch1v2Wins = safeNum(pick('Total 1v2 Wins', '1v2 Wins', '1v2Wins') as string);
+  const clutch1v2Count = safeNum(pick('Total 1v2 Count', '1v2 Count', '1v2Count') as string);
+  const clutch1v2Raw = parseRatePercent(pick('1v2 Win Rate', 'Match 1v2 Win Rate'));
+  const clutch1v2WinRate =
+    clutch1v2Raw > 0
+      ? clutch1v2Raw
+      : clutch1v2Count > 0
+        ? Math.round((clutch1v2Wins / clutch1v2Count) * 1000) / 10
+        : 0;
+
+  const entryWins = safeNum(pick('Total Entry Wins', 'Entry Wins') as string);
+  const entryCount = safeNum(pick('Total Entry Count', 'Entry Count') as string);
+  const entrySuccessRaw = parseRatePercent(pick('Entry Success Rate', 'Match Entry Success Rate'));
+  const entrySuccessRate =
+    entrySuccessRaw > 0
+      ? entrySuccessRaw
+      : entryCount > 0
+        ? Math.round((entryWins / entryCount) * 1000) / 10
+        : 0;
+  const entryRate = parseRatePercent(pick('Entry Rate', 'Match Entry Rate'));
+
+  const utilityDamagePerRound =
+    Math.round(
+      safeNum(pick('Utility Damage per Round', 'Average Utility Damage') as string) * 10
+    ) / 10;
+  const utilitySuccessRate = parseRatePercent(pick('Utility Success Rate'));
+  const enemiesFlashedPerRound =
+    Math.round(safeNum(pick('Enemies Flashed per Round') as string) * 100) / 100;
+  const flashSuccessRate = parseRatePercent(pick('Flash Success Rate'));
+
+  const hasAny =
+    clutch1v1WinRate > 0 ||
+    clutch1v1Count > 0 ||
+    clutch1v2WinRate > 0 ||
+    clutch1v2Count > 0 ||
+    entrySuccessRate > 0 ||
+    entryRate > 0 ||
+    entryCount > 0 ||
+    utilityDamagePerRound > 0 ||
+    utilitySuccessRate > 0 ||
+    enemiesFlashedPerRound > 0 ||
+    flashSuccessRate > 0;
+
+  if (!hasAny) return null;
+
+  return {
+    clutch1v1WinRate,
+    clutch1v1Wins,
+    clutch1v1Count,
+    clutch1v2WinRate,
+    clutch1v2Wins,
+    clutch1v2Count,
+    entrySuccessRate,
+    entryRate,
+    entryWins,
+    entryCount,
+    utilityDamagePerRound,
+    utilitySuccessRate,
+    enemiesFlashedPerRound,
+    flashSuccessRate,
+  };
+}
+
 function extractSocialFromHistory(
   playerId: string,
-  history: FaceitHistoryResponse | null
-): { teammates: TeammateRecord[]; rivals: RivalRecord[] } {
+  history: FaceitHistoryResponse | null,
+  matchesById: Map<string, NormalizedMatch>
+): { teammates: TeammateRecord[]; rivals: RivalRecord[]; sampledLobbyCount: number } {
   if (!history?.items?.length) {
-    return { teammates: [], rivals: [] };
+    return { teammates: [], rivals: [], sampledLobbyCount: 0 };
   }
 
-  const mateMap = new Map<string, { playerId: string; nickname: string; avatar: string; matches: number; wins: number }>();
-  const rivalMap = new Map<string, { playerId: string; nickname: string; avatar: string; matches: number; lossesAgainst: number }>();
+  const mateMap = new Map<
+    string,
+    {
+      playerId: string;
+      nickname: string;
+      avatar: string;
+      matches: number;
+      wins: number;
+      kdSum: number;
+      kdCount: number;
+      adrSum: number;
+      adrCount: number;
+      maps: Map<string, { matches: number; wins: number }>;
+      form: ('W' | 'L')[];
+    }
+  >();
+  const rivalMap = new Map<
+    string,
+    { playerId: string; nickname: string; avatar: string; matches: number; lossesAgainst: number }
+  >();
+
+  let sampledLobbyCount = 0;
 
   for (const item of history.items) {
     const f1 = item.teams?.faction1?.players ?? [];
@@ -587,10 +739,12 @@ function extractSocialFromHistory(
     const inF2 = f2.some((p) => p.player_id === playerId);
     if (!inF1 && !inF2) continue;
 
+    sampledLobbyCount += 1;
     const myTeam = inF1 ? f1 : f2;
     const enemyTeam = inF1 ? f2 : f1;
     const myFactionKey = inF1 ? 'faction1' : 'faction2';
     const playerWon = item.results?.winner === myFactionKey;
+    const matchPerf = matchesById.get(item.match_id);
 
     for (const mate of myTeam) {
       if (mate.player_id === playerId) continue;
@@ -600,10 +754,29 @@ function extractSocialFromHistory(
         avatar: mate.avatar ?? '',
         matches: 0,
         wins: 0,
+        kdSum: 0,
+        kdCount: 0,
+        adrSum: 0,
+        adrCount: 0,
+        maps: new Map(),
+        form: [] as ('W' | 'L')[],
       };
       cur.matches += 1;
       if (playerWon) cur.wins += 1;
+      if (cur.form.length < 8) cur.form.push(playerWon ? 'W' : 'L');
       if (!cur.avatar && mate.avatar) cur.avatar = mate.avatar;
+      if (matchPerf) {
+        cur.kdSum += matchPerf.kd;
+        cur.kdCount += 1;
+        if (matchPerf.adr > 0) {
+          cur.adrSum += matchPerf.adr;
+          cur.adrCount += 1;
+        }
+        const mapStat = cur.maps.get(matchPerf.map) ?? { matches: 0, wins: 0 };
+        mapStat.matches += 1;
+        if (playerWon) mapStat.wins += 1;
+        cur.maps.set(matchPerf.map, mapStat);
+      }
       mateMap.set(mate.player_id, cur);
     }
 
@@ -622,17 +795,90 @@ function extractSocialFromHistory(
     }
   }
 
-  const teammates: TeammateRecord[] = Array.from(mateMap.values()).map((t) => ({
-    ...t,
-    winRate: t.matches > 0 ? Math.round((t.wins / t.matches) * 1000) / 10 : 0,
-  }));
+  const teammates: TeammateRecord[] = Array.from(mateMap.values()).map((t) => {
+    const losses = Math.max(0, t.matches - t.wins);
+    const winRate = t.matches > 0 ? Math.round((t.wins / t.matches) * 1000) / 10 : 0;
+    const sharePercent =
+      sampledLobbyCount > 0 ? Math.round((t.matches / sampledLobbyCount) * 100) : 0;
+
+    let topMap: TeammateRecord['topMap'] = null;
+    const sortedMaps = Array.from(t.maps.entries()).sort(
+      (a, b) => b[1].matches - a[1].matches || b[1].wins - a[1].wins
+    );
+    if (sortedMaps[0]) {
+      const [mapName, agg] = sortedMaps[0];
+      topMap = {
+        map: mapName,
+        matches: agg.matches,
+        winRate: agg.matches > 0 ? Math.round((agg.wins / agg.matches) * 1000) / 10 : 0,
+      };
+    }
+
+    return {
+      playerId: t.playerId,
+      nickname: t.nickname,
+      avatar: t.avatar,
+      matches: t.matches,
+      wins: t.wins,
+      losses,
+      winRate,
+      sharePercent,
+      avgKdWith: t.kdCount > 0 ? Math.round((t.kdSum / t.kdCount) * 100) / 100 : undefined,
+      avgAdrWith: t.adrCount > 0 ? Math.round((t.adrSum / t.adrCount) * 10) / 10 : undefined,
+      topMap,
+      recentForm: t.form,
+    };
+  });
 
   const rivals: RivalRecord[] = Array.from(rivalMap.values()).map((r) => ({
     ...r,
     lossRate: r.matches > 0 ? Math.round((r.lossesAgainst / r.matches) * 1000) / 10 : 0,
   }));
 
-  return { teammates, rivals };
+  return { teammates, rivals, sampledLobbyCount };
+}
+
+function extractBestMatchExtra(
+  playerId: string,
+  matchStats: FaceitSingleMatchStatsResponse | null
+): Partial<BestMatchDetails> | undefined {
+  const firstRound = matchStats?.rounds?.[0];
+  if (!firstRound?.teams) return undefined;
+
+  let stats: Record<string, unknown> | undefined;
+  for (const team of firstRound.teams) {
+    const found = team.players?.find((p) => p.player_id === playerId);
+    if (found?.player_stats) {
+      stats = found.player_stats;
+      break;
+    }
+  }
+  if (!stats) return undefined;
+
+  const entryWins = safeNum((stats['Entry Wins'] ?? stats['First Kills']) as string);
+  const entryCount = safeNum(stats['Entry Count'] as string);
+  const clutch1v1Wins = safeNum((stats['1v1Wins'] ?? stats['1v1 Wins']) as string);
+  const clutch1v1Count = safeNum((stats['1v1Count'] ?? stats['1v1 Count']) as string);
+  const clutch1v2Wins = safeNum((stats['1v2Wins'] ?? stats['1v2 Wins']) as string);
+  const clutch1v2Count = safeNum((stats['1v2Count'] ?? stats['1v2 Count']) as string);
+  const utilityDamage = Math.round(safeNum(stats['Utility Damage'] as string));
+  const enemiesFlashed = safeNum(stats['Enemies Flashed'] as string);
+  const flashSuccesses = safeNum(stats['Flash Successes'] as string);
+  const sniperKills = safeNum(stats['Sniper Kills'] as string);
+  const pistolKills = safeNum(stats['Pistol Kills'] as string);
+  const doubleKills = safeNum(stats['Double Kills'] as string);
+
+  return {
+    ...(entryWins > 0 || entryCount > 0 ? { entryWins, entryCount } : {}),
+    ...(clutch1v1Wins > 0 || clutch1v1Count > 0 ? { clutch1v1Wins, clutch1v1Count } : {}),
+    ...(clutch1v2Wins > 0 || clutch1v2Count > 0 ? { clutch1v2Wins, clutch1v2Count } : {}),
+    ...(utilityDamage > 0 ? { utilityDamage } : {}),
+    ...(enemiesFlashed > 0 ? { enemiesFlashed } : {}),
+    ...(flashSuccesses > 0 ? { flashSuccesses } : {}),
+    ...(sniperKills > 0 ? { sniperKills } : {}),
+    ...(pistolKills > 0 ? { pistolKills } : {}),
+    ...(doubleKills > 0 ? { doubleKills } : {}),
+  };
 }
 
 /**
@@ -690,7 +936,58 @@ export async function fetchFaceitWrapped(
     ),
   ]);
 
-  const { teammates, rivals } = extractSocialFromHistory(player.player_id, history);
+  const matchesById = new Map<string, NormalizedMatch>();
+  for (const m of normalizedMatches) {
+    matchesById.set(m.matchId, m);
+  }
+
+  const { teammates, rivals, sampledLobbyCount } = extractSocialFromHistory(
+    player.player_id,
+    history,
+    matchesById
+  );
+
+  const bestCandidate = selectBestMatch(normalizedMatches);
+  const topMateCandidate =
+    [...teammates]
+      .filter((t) => t.matches >= 2)
+      .sort((a, b) => b.matches - a.matches || b.winRate - a.winRate)[0] ?? null;
+
+  const [bestMatchDetail, topMateProfile] = await Promise.all([
+    bestCandidate?.matchId && !bestCandidate.matchId.startsWith('faceit-match-')
+      ? faceitGet<FaceitSingleMatchStatsResponse>(
+          `/matches/${encodeURIComponent(bestCandidate.matchId)}/stats`,
+          apiKey,
+          true
+        ).catch(() => null)
+      : Promise.resolve(null),
+    topMateCandidate
+      ? faceitGet<FaceitPlayerResponse>(
+          `/players/${encodeURIComponent(topMateCandidate.playerId)}`,
+          apiKey,
+          true
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  if (topMateCandidate && topMateProfile) {
+    const mateCs2 = topMateProfile.games?.cs2;
+    if (mateCs2) {
+      topMateCandidate.elo = safeNum(mateCs2.faceit_elo, 0) || undefined;
+      topMateCandidate.skillLevel = mateCs2.skill_level
+        ? Math.min(10, Math.max(1, safeNum(mateCs2.skill_level, 1)))
+        : undefined;
+    }
+    if (topMateProfile.country) {
+      topMateCandidate.country = topMateProfile.country.toUpperCase();
+    }
+    if (topMateProfile.avatar) {
+      topMateCandidate.avatar = topMateProfile.avatar;
+    }
+  }
+
+  const bestMatchExtra = extractBestMatchExtra(player.player_id, bestMatchDetail);
+  const advancedStats = extractAdvancedStats(lifetimeStats);
   const lt = lifetimeStats?.lifetime ?? {};
   const lifetimeAggregate = range === 'all' ? buildLifetimeAggregate(lifetimeStats) : undefined;
 
@@ -714,5 +1011,8 @@ export async function fetchFaceitWrapped(
       longestWinStreak: safeNum(lt['Longest Win Streak'] as string),
     },
     lifetimeAggregate,
+    advancedStats,
+    bestMatchExtra,
+    sampledLobbyCount,
   });
 }

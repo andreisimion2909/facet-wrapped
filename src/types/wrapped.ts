@@ -21,13 +21,70 @@ export interface NormalizedMatch {
   finishedAt: number; // Unix timestamp in milliseconds
 }
 
+export interface AdvancedCombatStats {
+  clutch1v1WinRate: number;
+  clutch1v1Wins: number;
+  clutch1v1Count: number;
+  clutch1v2WinRate: number;
+  clutch1v2Wins: number;
+  clutch1v2Count: number;
+  entrySuccessRate: number;
+  entryRate: number;
+  entryWins: number;
+  entryCount: number;
+  utilityDamagePerRound: number;
+  utilitySuccessRate: number;
+  enemiesFlashedPerRound: number;
+  flashSuccessRate: number;
+}
+
+export interface BestMatchDetails extends NormalizedMatch {
+  rating: number;
+  entryWins?: number;
+  entryCount?: number;
+  clutch1v1Wins?: number;
+  clutch1v1Count?: number;
+  clutch1v2Wins?: number;
+  clutch1v2Count?: number;
+  utilityDamage?: number;
+  enemiesFlashed?: number;
+  flashSuccesses?: number;
+  sniperKills?: number;
+  pistolKills?: number;
+  doubleKills?: number;
+}
+
+export interface PersonalBestRecord {
+  value: number;
+  map: string;
+  score: string;
+  won: boolean;
+}
+
+export interface PersonalBests {
+  mostKills: PersonalBestRecord | null;
+  highestAdr: PersonalBestRecord | null;
+  highestRating: PersonalBestRecord | null;
+  highestHs: PersonalBestRecord | null;
+}
+
 export interface TeammateRecord {
   playerId: string;
   nickname: string;
   avatar: string;
   matches: number;
   wins: number;
+  losses?: number;
   winRate: number;
+  elo?: number;
+  skillLevel?: number;
+  country?: string;
+  sharePercent?: number;
+  avgKdWith?: number;
+  avgAdrWith?: number;
+  winRateDelta?: number;
+  topMap?: { map: string; matches: number; winRate: number } | null;
+  recentForm?: ('W' | 'L')[];
 }
 
 export interface RivalRecord {
@@ -131,7 +188,9 @@ export interface WrappedData {
     current: { type: 'W' | 'L'; count: number } | null;
     recentForm: ('W' | 'L')[];
   };
-  bestMatch: NormalizedMatch | null;
+  bestMatch: BestMatchDetails | null;
+  personalBests: PersonalBests;
+  advancedStats: AdvancedCombatStats | null;
   timeOfDay: {
     buckets: TimeBucket[];
     goldenHour: TimeBucket | null;
@@ -140,6 +199,8 @@ export interface WrappedData {
   social: {
     bestDuo: TeammateRecord | null;
     mostPlayedWith: TeammateRecord | null;
+    topTeammates: TeammateRecord[];
+    sampledLobbyCount: number;
     nemesis: RivalRecord | null;
     isSoloWarrior: boolean;
   };

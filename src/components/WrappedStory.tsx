@@ -514,10 +514,10 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
             {slide === 3 && (
               <div className="rounded-3xl border border-white/10 bg-[#13161F] p-6 sm:p-10">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#FFB800]/30 bg-[#FFB800]/10 px-3 py-1 font-mono-num text-xs font-semibold text-[#FFB800]">
-                  <Trophy className="h-3.5 w-3.5" /> CHAPTER 04 // PEAK & STREAKS
+                  <Trophy className="h-3.5 w-3.5" /> CHAPTER 04 // HARD-CARRY & PERSONAL BESTS
                 </div>
                 <h2 className="mt-4 font-display text-4xl font-extrabold uppercase text-white sm:text-5xl">
-                  Your Ultimate Hard-Carry
+                  Peak Performance & Clutch DNA
                 </h2>
 
                 {data.bestMatch ? (
@@ -526,14 +526,25 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
                       <div>
                         <span className="font-mono-num text-xs uppercase tracking-wider text-[#FFB800]">
                           Peak Performance Match
+                          {data.bestMatch.finishedAt > 0 &&
+                            ` • ${new Date(data.bestMatch.finishedAt).toLocaleDateString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })}`}
                         </span>
                         <h3 className="mt-1 font-display text-3xl font-extrabold uppercase text-white">
                           {data.bestMatch.map} • {data.bestMatch.score} ({data.bestMatch.won ? 'WIN' : 'LOSS'})
                         </h3>
                       </div>
-                      <span className="rounded-xl bg-[#FFB800]/15 px-3 py-1.5 font-mono-num text-sm font-bold text-[#FFB800]">
-                        {data.bestMatch.kd.toFixed(2)} K/D
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-xl bg-[#B8FF3B]/15 px-3 py-1.5 font-mono-num text-sm font-bold text-[#B8FF3B]">
+                          {data.bestMatch.rating.toFixed(2)} RATING
+                        </span>
+                        <span className="rounded-xl bg-[#FFB800]/15 px-3 py-1.5 font-mono-num text-sm font-bold text-[#FFB800]">
+                          {data.bestMatch.kd.toFixed(2)} K/D
+                        </span>
+                      </div>
                     </div>
 
                     <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -556,15 +567,219 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
                         </div>
                       </div>
                       <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
-                        <div className="font-mono-num text-[11px] text-slate-400">MVPs</div>
+                        <div className="font-mono-num text-[11px] text-slate-400">MVPs • K/R</div>
                         <div className="mt-1 font-mono-num text-xl font-bold text-white">
-                          {data.bestMatch.mvps}
+                          {data.bestMatch.mvps} • {data.bestMatch.kr.toFixed(2)}
                         </div>
                       </div>
+                    </div>
+
+                    {/* Multi-kills & extended match highlights */}
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {data.bestMatch.tripleKills > 0 && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          {data.bestMatch.tripleKills}× 3K
+                        </span>
+                      )}
+                      {data.bestMatch.quadroKills > 0 && (
+                        <span className="rounded-lg border border-[#FF8A33]/30 bg-[#FF8A33]/10 px-2.5 py-1 font-mono-num text-xs text-[#FF8A33]">
+                          {data.bestMatch.quadroKills}× 4K
+                        </span>
+                      )}
+                      {data.bestMatch.pentaKills > 0 && (
+                        <span className="rounded-lg border border-[#B8FF3B]/35 bg-[#B8FF3B]/15 px-2.5 py-1 font-mono-num text-xs font-bold text-[#B8FF3B]">
+                          {data.bestMatch.pentaKills}× ACE
+                        </span>
+                      )}
+                      {typeof data.bestMatch.entryWins === 'number' && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          Entry Duels: {data.bestMatch.entryWins}
+                          {data.bestMatch.entryCount ? `/${data.bestMatch.entryCount}` : ''}
+                        </span>
+                      )}
+                      {typeof data.bestMatch.clutch1v1Wins === 'number' && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          1v1 Clutches: {data.bestMatch.clutch1v1Wins}
+                          {data.bestMatch.clutch1v1Count ? `/${data.bestMatch.clutch1v1Count}` : ''}
+                        </span>
+                      )}
+                      {typeof data.bestMatch.clutch1v2Wins === 'number' && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          1v2 Clutches: {data.bestMatch.clutch1v2Wins}
+                          {data.bestMatch.clutch1v2Count ? `/${data.bestMatch.clutch1v2Count}` : ''}
+                        </span>
+                      )}
+                      {typeof data.bestMatch.utilityDamage === 'number' && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          Util DMG: {data.bestMatch.utilityDamage}
+                        </span>
+                      )}
+                      {typeof data.bestMatch.enemiesFlashed === 'number' && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          Flashed: {data.bestMatch.enemiesFlashed}
+                        </span>
+                      )}
+                      {typeof data.bestMatch.sniperKills === 'number' && (
+                        <span className="rounded-lg border border-white/10 bg-[#13161F] px-2.5 py-1 font-mono-num text-xs text-slate-200">
+                          AWP/Sniper: {data.bestMatch.sniperKills}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ) : (
                   <p className="mt-6 text-slate-400">No individual match breakdown available.</p>
+                )}
+
+                {/* Personal Single-Game Records */}
+                {(data.personalBests.mostKills ||
+                  data.personalBests.highestAdr ||
+                  data.personalBests.highestRating ||
+                  data.personalBests.highestHs) && (
+                  <div className="mt-6">
+                    <div className="mb-3 font-mono-num text-xs uppercase tracking-wider text-slate-400">
+                      Single-Game Personal Records
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {[
+                        {
+                          label: 'MOST KILLS',
+                          rec: data.personalBests.mostKills,
+                          fmt: (v: number) => `${v}`,
+                          color: 'text-white',
+                        },
+                        {
+                          label: 'PEAK ADR',
+                          rec: data.personalBests.highestAdr,
+                          fmt: (v: number) => v.toFixed(1),
+                          color: 'text-[#FF5500]',
+                        },
+                        {
+                          label: 'PEAK RATING',
+                          rec: data.personalBests.highestRating,
+                          fmt: (v: number) => v.toFixed(2),
+                          color: 'text-[#B8FF3B]',
+                        },
+                        {
+                          label: 'SHARPEST HS%',
+                          rec: data.personalBests.highestHs,
+                          fmt: (v: number) => `${v}%`,
+                          color: 'text-[#FFB800]',
+                        },
+                      ].map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-2xl border border-white/8 bg-[#0B0C0F] p-4"
+                        >
+                          <div className="font-mono-num text-[10px] uppercase tracking-wider text-slate-400">
+                            {item.label}
+                          </div>
+                          <div className={`mt-1.5 font-mono-num text-2xl font-bold ${item.color}`}>
+                            {item.rec ? item.fmt(item.rec.value) : '—'}
+                          </div>
+                          <div className="mt-1 truncate font-mono-num text-[11px] text-slate-500">
+                            {item.rec ? `${item.rec.map} • ${item.rec.score}` : 'No data'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Clutch, Entry & Utility Mastery (from FACEIT CS2 stats) */}
+                {data.advancedStats && (
+                  <div className="mt-6 rounded-2xl border border-white/8 bg-[#0B0C0F] p-5">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono-num text-xs uppercase tracking-wider text-slate-300">
+                        Clutch, Entry & Utility Mastery
+                      </span>
+                      <span className="font-mono-num text-[11px] text-slate-500">
+                        FACEIT CS2 Combat Metrics
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                      <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                        <div className="font-mono-num text-[10px] text-slate-400">1v1 CLUTCH</div>
+                        <div className="mt-1 font-mono-num text-xl font-bold text-[#B8FF3B]">
+                          {data.advancedStats.clutch1v1WinRate > 0
+                            ? `${data.advancedStats.clutch1v1WinRate}%`
+                            : '—'}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-[10px] text-slate-500">
+                          {data.advancedStats.clutch1v1Count > 0
+                            ? `${data.advancedStats.clutch1v1Wins} / ${data.advancedStats.clutch1v1Count} won`
+                            : 'Win rate'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                        <div className="font-mono-num text-[10px] text-slate-400">1v2 CLUTCH</div>
+                        <div className="mt-1 font-mono-num text-xl font-bold text-white">
+                          {data.advancedStats.clutch1v2WinRate > 0
+                            ? `${data.advancedStats.clutch1v2WinRate}%`
+                            : '—'}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-[10px] text-slate-500">
+                          {data.advancedStats.clutch1v2Count > 0
+                            ? `${data.advancedStats.clutch1v2Wins} / ${data.advancedStats.clutch1v2Count} won`
+                            : 'Win rate'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                        <div className="font-mono-num text-[10px] text-slate-400">ENTRY WIN %</div>
+                        <div className="mt-1 font-mono-num text-xl font-bold text-[#FF5500]">
+                          {data.advancedStats.entrySuccessRate > 0
+                            ? `${data.advancedStats.entrySuccessRate}%`
+                            : '—'}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-[10px] text-slate-500">
+                          {data.advancedStats.entryCount > 0
+                            ? `${data.advancedStats.entryWins.toLocaleString()} / ${data.advancedStats.entryCount.toLocaleString()}`
+                            : data.advancedStats.entryRate > 0
+                              ? `${data.advancedStats.entryRate}% attempt rate`
+                              : 'Opening duels'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                        <div className="font-mono-num text-[10px] text-slate-400">UTIL DMG / RD</div>
+                        <div className="mt-1 font-mono-num text-xl font-bold text-[#FF8A33]">
+                          {data.advancedStats.utilityDamagePerRound > 0
+                            ? data.advancedStats.utilityDamagePerRound.toFixed(1)
+                            : '—'}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-[10px] text-slate-500">
+                          {data.advancedStats.utilitySuccessRate > 0
+                            ? `${data.advancedStats.utilitySuccessRate}% success`
+                            : 'HE & Molotov'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                        <div className="font-mono-num text-[10px] text-slate-400">FLASHED / RD</div>
+                        <div className="mt-1 font-mono-num text-xl font-bold text-[#38BDF8]">
+                          {data.advancedStats.enemiesFlashedPerRound > 0
+                            ? data.advancedStats.enemiesFlashedPerRound.toFixed(2)
+                            : '—'}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-[10px] text-slate-500">
+                          Enemies blinded
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                        <div className="font-mono-num text-[10px] text-slate-400">FLASH ACCURACY</div>
+                        <div className="mt-1 font-mono-num text-xl font-bold text-white">
+                          {data.advancedStats.flashSuccessRate > 0
+                            ? `${data.advancedStats.flashSuccessRate}%`
+                            : '—'}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-[10px] text-slate-500">
+                          Effective flashes
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 )}
 
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -699,76 +914,298 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
             {/* SLIDE 5: SQUAD & RIVALS */}
             {slide === 5 && (
               <div className="rounded-3xl border border-white/10 bg-[#13161F] p-6 sm:p-10">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#FF5500]/30 bg-[#FF5500]/10 px-3 py-1 font-mono-num text-xs font-semibold text-[#FF5500]">
-                  <Users className="h-3.5 w-3.5" /> CHAPTER 06 // SQUAD & RIVALS
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-[#FF5500]/30 bg-[#FF5500]/10 px-3 py-1 font-mono-num text-xs font-semibold text-[#FF5500]">
+                    <Users className="h-3.5 w-3.5" /> CHAPTER 06 // SQUAD & RIVALS
+                  </div>
+                  {data.social.sampledLobbyCount > 0 && (
+                    <span className="font-mono-num text-xs text-slate-400">
+                      Analyzed from last {data.social.sampledLobbyCount} lobbies
+                    </span>
+                  )}
                 </div>
                 <h2 className="mt-4 font-display text-4xl font-extrabold uppercase text-white sm:text-5xl">
-                  Ride-or-Die & Public Enemy
+                  Your Squad, Synergy & Rivals
                 </h2>
 
-                <div className="mt-6 grid gap-5 md:grid-cols-2">
-                  <div className="rounded-2xl border border-[#B8FF3B]/30 bg-[#0B0C0F] p-6">
-                    <div className="font-mono-num text-xs font-semibold text-[#B8FF3B]">
-                      {data.social.isSoloWarrior ? 'SOLO QUEUE WARRIOR' : 'RIDE-OR-DIE DUO'}
-                    </div>
-                    {data.social.bestDuo && !data.social.isSoloWarrior ? (
-                      <>
-                        <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
-                          {data.social.bestDuo.nickname}
-                        </div>
-                        <div className="mt-2 font-mono-num text-sm text-slate-300">
-                          {data.social.bestDuo.winRate}% Win Rate across{' '}
-                          <span className="text-white">{data.social.bestDuo.matches} matches</span>
-                        </div>
-                        {data.social.mostPlayedWith &&
-                          data.social.mostPlayedWith.playerId !== data.social.bestDuo.playerId && (
-                            <p className="mt-3 text-xs text-slate-400">
-                              Most queued with: {data.social.mostPlayedWith.nickname} (
-                              {data.social.mostPlayedWith.matches}G, {data.social.mostPlayedWith.winRate}% WR)
-                            </p>
+                {!data.social.isSoloWarrior && data.social.mostPlayedWith ? (
+                  <div className="mt-6 space-y-5">
+                    {/* Most-Queued Teammate Spotlight */}
+                    <div className="rounded-2xl border border-[#B8FF3B]/35 bg-[#0B0C0F] p-6">
+                      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                        <div className="flex items-center gap-4">
+                          {data.social.mostPlayedWith.avatar ? (
+                            <img
+                              src={`/api/avatar?url=${encodeURIComponent(data.social.mostPlayedWith.avatar)}`}
+                              alt={data.social.mostPlayedWith.nickname}
+                              className="h-16 w-16 rounded-2xl border-2 border-[#B8FF3B] object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#B8FF3B] bg-[#13161F] font-display text-2xl font-extrabold text-[#B8FF3B]">
+                              {data.social.mostPlayedWith.nickname.slice(0, 2).toUpperCase()}
+                            </div>
                           )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
-                          LONE WOLF
+                          <div>
+                            <div className="font-mono-num text-[11px] font-semibold uppercase tracking-wider text-[#B8FF3B]">
+                              Most Queued Teammate
+                              {typeof data.social.mostPlayedWith.sharePercent === 'number' &&
+                                data.social.mostPlayedWith.sharePercent > 0 &&
+                                ` • ${data.social.mostPlayedWith.sharePercent}% of lobbies`}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                              <span className="font-display text-4xl font-extrabold uppercase leading-none text-white">
+                                {data.social.mostPlayedWith.nickname}
+                              </span>
+                              {data.social.mostPlayedWith.country && (
+                                <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono-num text-[10px] text-slate-300">
+                                  {data.social.mostPlayedWith.country}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <p className="mt-2 text-sm text-slate-300">
-                          No recurring duo detected in recent lobbies. You trusted random teammates and carried your own Elo.
-                        </p>
-                      </>
-                    )}
-                  </div>
 
-                  <div className="rounded-2xl border border-[#FF3B5C]/30 bg-[#0B0C0F] p-6">
-                    <div className="flex items-center gap-1.5 font-mono-num text-xs font-semibold text-[#FF3B5C]">
-                      <Swords className="h-3.5 w-3.5" /> BIGGEST NEMESIS
+                        {typeof data.social.mostPlayedWith.skillLevel === 'number' && (
+                          <div className="self-start rounded-xl border border-white/10 bg-[#13161F] px-3.5 py-2 sm:self-center">
+                            <LevelBadge
+                              level={data.social.mostPlayedWith.skillLevel}
+                              elo={data.social.mostPlayedWith.elo}
+                              size="sm"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                          <div className="font-mono-num text-[10px] text-slate-400">RECORD TOGETHER</div>
+                          <div className="mt-1 font-mono-num text-xl font-bold text-white">
+                            {data.social.mostPlayedWith.wins}W –{' '}
+                            {data.social.mostPlayedWith.losses ??
+                              Math.max(
+                                0,
+                                data.social.mostPlayedWith.matches - data.social.mostPlayedWith.wins
+                              )}
+                            L
+                          </div>
+                          <div className="mt-0.5 font-mono-num text-[11px] text-[#B8FF3B]">
+                            {data.social.mostPlayedWith.winRate}% Win Rate ({data.social.mostPlayedWith.matches}G)
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                          <div className="font-mono-num text-[10px] text-slate-400">SYNERGY DELTA</div>
+                          <div
+                            className={`mt-1 font-mono-num text-xl font-bold ${
+                              (data.social.mostPlayedWith.winRateDelta ?? 0) >= 0
+                                ? 'text-[#B8FF3B]'
+                                : 'text-[#FF3B5C]'
+                            }`}
+                          >
+                            {(data.social.mostPlayedWith.winRateDelta ?? 0) >= 0 ? '+' : ''}
+                            {(data.social.mostPlayedWith.winRateDelta ?? 0).toFixed(1)}%
+                          </div>
+                          <div className="mt-0.5 font-mono-num text-[11px] text-slate-400">
+                            vs your {data.overview.winRate}% avg WR
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                          <div className="font-mono-num text-[10px] text-slate-400">YOUR STATS WITH THEM</div>
+                          <div className="mt-1 font-mono-num text-xl font-bold text-white">
+                            {typeof data.social.mostPlayedWith.avgKdWith === 'number'
+                              ? `${data.social.mostPlayedWith.avgKdWith.toFixed(2)} K/D`
+                              : '—'}
+                          </div>
+                          <div className="mt-0.5 font-mono-num text-[11px] text-[#FF8A33]">
+                            {typeof data.social.mostPlayedWith.avgAdrWith === 'number'
+                              ? `${data.social.mostPlayedWith.avgAdrWith.toFixed(1)} ADR`
+                              : 'Shared lobby impact'}
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-white/8 bg-[#13161F] p-3.5">
+                          <div className="font-mono-num text-[10px] text-slate-400">FAVORITE MAP</div>
+                          <div className="mt-1 truncate font-display text-2xl font-extrabold uppercase leading-none text-white">
+                            {data.social.mostPlayedWith.topMap?.map ?? '—'}
+                          </div>
+                          <div className="mt-1 font-mono-num text-[11px] text-slate-400">
+                            {data.social.mostPlayedWith.topMap
+                              ? `${data.social.mostPlayedWith.topMap.winRate}% WR (${data.social.mostPlayedWith.topMap.matches}G)`
+                              : 'No map overlap'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {data.social.mostPlayedWith.recentForm &&
+                        data.social.mostPlayedWith.recentForm.length > 0 && (
+                          <div className="mt-4 flex flex-wrap items-center gap-2">
+                            <span className="font-mono-num text-[11px] text-slate-400">
+                              Recent games together:
+                            </span>
+                            {data.social.mostPlayedWith.recentForm.map((r, idx) => (
+                              <span
+                                key={idx}
+                                className={`inline-flex h-6 w-6 items-center justify-center rounded-md font-mono-num text-[11px] font-bold ${
+                                  r === 'W'
+                                    ? 'bg-[#B8FF3B]/15 text-[#B8FF3B]'
+                                    : 'bg-[#FF3B5C]/15 text-[#FF3B5C]'
+                                }`}
+                              >
+                                {r}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                     </div>
-                    {data.social.nemesis ? (
-                      <>
-                        <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
-                          {data.social.nemesis.nickname}
+
+                    {/* Top Squad Roster + Highest-WR Duo / Nemesis */}
+                    <div className="grid gap-5 md:grid-cols-2">
+                      <div className="rounded-2xl border border-white/10 bg-[#0B0C0F] p-5">
+                        <div className="mb-3 font-mono-num text-xs uppercase tracking-wider text-slate-300">
+                          Top Squad Roster
                         </div>
-                        <div className="mt-2 font-mono-num text-sm text-slate-300">
-                          Beat you in{' '}
-                          <span className="text-white">
-                            {data.social.nemesis.lossesAgainst} of {data.social.nemesis.matches}
-                          </span>{' '}
-                          encounters ({data.social.nemesis.lossRate}% loss rate)
+                        <div className="space-y-3">
+                          {data.social.topTeammates.map((mate) => (
+                            <div
+                              key={mate.playerId}
+                              className="rounded-xl border border-white/8 bg-[#13161F] p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-sm">
+                                <span className="truncate font-semibold text-white">
+                                  {mate.nickname}
+                                </span>
+                                <span className="shrink-0 font-mono-num text-xs text-slate-300">
+                                  {mate.wins}W–{mate.losses ?? mate.matches - mate.wins}L •{' '}
+                                  <span
+                                    className={
+                                      mate.winRate >= 52
+                                        ? 'text-[#B8FF3B]'
+                                        : mate.winRate < 48
+                                          ? 'text-[#FF3B5C]'
+                                          : 'text-white'
+                                    }
+                                  >
+                                    {mate.winRate}%
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                                <div
+                                  className="h-full rounded-full bg-[#FF5500]"
+                                  style={{ width: `${Math.max(8, mate.winRate)}%` }}
+                                />
+                              </div>
+                              {typeof mate.avgKdWith === 'number' && (
+                                <div className="mt-1.5 font-mono-num text-[10px] text-slate-400">
+                                  {mate.matches} games • Your avg: {mate.avgKdWith.toFixed(2)} K/D
+                                  {typeof mate.avgAdrWith === 'number'
+                                    ? ` • ${mate.avgAdrWith.toFixed(1)} ADR`
+                                    : ''}
+                                </div>
+                              )}
+                            </div>
+                          ))}
                         </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
-                          UNTOUCHED
+                      </div>
+
+                      <div className="space-y-4">
+                        {data.social.bestDuo && (
+                          <div className="rounded-2xl border border-[#3FE08C]/30 bg-[#0B0C0F] p-5">
+                            <div className="font-mono-num text-xs font-semibold text-[#3FE08C]">
+                              {data.social.bestDuo.playerId ===
+                              data.social.mostPlayedWith.playerId
+                                ? 'RIDE-OR-DIE MVP'
+                                : 'HIGHEST-WIN-RATE DUO'}
+                            </div>
+                            <div className="mt-2 font-display text-3xl font-extrabold uppercase text-white">
+                              {data.social.bestDuo.nickname}
+                            </div>
+                            <div className="mt-1 font-mono-num text-xs text-slate-300">
+                              {data.social.bestDuo.winRate}% Win Rate across{' '}
+                              {data.social.bestDuo.matches} matches
+                              {typeof data.social.bestDuo.winRateDelta === 'number' &&
+                                ` (${data.social.bestDuo.winRateDelta >= 0 ? '+' : ''}${data.social.bestDuo.winRateDelta.toFixed(1)}% vs solo/avg)`}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="rounded-2xl border border-[#FF3B5C]/30 bg-[#0B0C0F] p-5">
+                          <div className="flex items-center gap-1.5 font-mono-num text-xs font-semibold text-[#FF3B5C]">
+                            <Swords className="h-3.5 w-3.5" /> BIGGEST NEMESIS
+                          </div>
+                          {data.social.nemesis ? (
+                            <>
+                              <div className="mt-2 font-display text-3xl font-extrabold uppercase text-white">
+                                {data.social.nemesis.nickname}
+                              </div>
+                              <div className="mt-1 font-mono-num text-xs text-slate-300">
+                                Beat you in{' '}
+                                <span className="text-white">
+                                  {data.social.nemesis.lossesAgainst} of{' '}
+                                  {data.social.nemesis.matches}
+                                </span>{' '}
+                                encounters ({data.social.nemesis.lossRate}% loss rate)
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="mt-2 font-display text-3xl font-extrabold uppercase text-white">
+                                UNTOUCHED
+                              </div>
+                              <p className="mt-1 text-xs text-slate-300">
+                                No single opponent has farmed you repeatedly across recent matches.
+                              </p>
+                            </>
+                          )}
                         </div>
-                        <p className="mt-2 text-sm text-slate-300">
-                          No single opponent has farmed you repeatedly across recent matches.
-                        </p>
-                      </>
-                    )}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="mt-6 grid gap-5 md:grid-cols-2">
+                    <div className="rounded-2xl border border-[#B8FF3B]/30 bg-[#0B0C0F] p-6">
+                      <div className="font-mono-num text-xs font-semibold text-[#B8FF3B]">
+                        SOLO QUEUE WARRIOR
+                      </div>
+                      <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
+                        LONE WOLF
+                      </div>
+                      <p className="mt-2 text-sm text-slate-300">
+                        No recurring duo detected in recent lobbies. You trusted random teammates and carried your own Elo.
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-[#FF3B5C]/30 bg-[#0B0C0F] p-6">
+                      <div className="flex items-center gap-1.5 font-mono-num text-xs font-semibold text-[#FF3B5C]">
+                        <Swords className="h-3.5 w-3.5" /> BIGGEST NEMESIS
+                      </div>
+                      {data.social.nemesis ? (
+                        <>
+                          <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
+                            {data.social.nemesis.nickname}
+                          </div>
+                          <div className="mt-2 font-mono-num text-sm text-slate-300">
+                            Beat you in{' '}
+                            <span className="text-white">
+                              {data.social.nemesis.lossesAgainst} of {data.social.nemesis.matches}
+                            </span>{' '}
+                            encounters ({data.social.nemesis.lossRate}% loss rate)
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="mt-3 font-display text-4xl font-extrabold uppercase text-white">
+                            UNTOUCHED
+                          </div>
+                          <p className="mt-2 text-sm text-slate-300">
+                            No single opponent has farmed you repeatedly across recent matches.
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

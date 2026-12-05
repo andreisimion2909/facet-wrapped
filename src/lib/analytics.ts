@@ -1,9 +1,13 @@
 import { getMapMeta, normalizeMapName } from './maps';
 import type {
+  AdvancedCombatStats,
   ArchetypeResult,
   ArchetypeTraits,
+  BestMatchDetails,
   MapSummary,
   NormalizedMatch,
+  PersonalBestRecord,
+  PersonalBests,
   PlayerProfile,
   RivalRecord,
   TeammateRecord,
@@ -50,6 +54,9 @@ export interface AnalyticsInput {
     longestWinStreak?: number;
   };
   lifetimeAggregate?: LifetimeAggregate;
+  advancedStats?: AdvancedCombatStats | null;
+  bestMatchExtra?: Partial<BestMatchDetails>;
+  sampledLobbyCount?: number;
 }
 
 /**
@@ -363,14 +370,38 @@ function computeStreaks(
   };
 }
 
-function computeBestMatch(matches: NormalizedMatch[]): NormalizedMatch | null {
+/**
+ * Estimates an HLTV 2.0-style performance rating from a normalized match box score.
+ */
+export function estimateMatchRating(match: NormalizedMatch): number {
+  const rounds = Math.max(1, match.rounds);
+  const kpr = match.kills / rounds;
+  const dpr = match.deaths / rounds;
+  const apr = match.assists / rounds;
+  const adr = match.adr > 0 ? match.adr : kpr * 105;
+  const impact = Math.max(0.2, 2.13 * kpr + 0.42 * apr - 0.41);
+  const kastEst = Math.min(95, Math.max(45, 52 + kpr * 26 + apr * 20 - dpr * 14));
+  const rating =
+    0.0073 * kastEst +
+    0.3591 * kpr -
+    0.5329 * dpr +
+    0.2372 * impact +
+    0.0032 * adr +
+    0.1587;
+
+  return roundTo(Math.max(0.2, rating), 2);
+}
+
+/**
+ * Selects the single highest-impact carry match from a normalized match array.
+ */
+export function selectBestMatch(matches: NormalizedMatch[]): NormalizedMatch | null {
   if (matches.length === 0) return null;
 
   let best = matches[0];
   let bestScore = -Infinity;
 
   for (const m of matches) {
-    // Weighted impact score favoring high kills, K/D, ADR, multi-kills, and wins
     const score =
       m.kills * 2.2 +
       m.kd * 18 +
@@ -388,6 +419,61 @@ function computeBestMatch(matches: NormalizedMatch[]): NormalizedMatch | null {
   }
 
   return best;
+}
+
+function computeBestMatch(
+  matches: NormalizedMatch[],
+  extra?: Partial<BestMatchDetails>
+): BestMatchDetails | null {
+  const best = selectBestMatch(matches);
+  if (!best) return null;
+  return {
+    ...best,
+    ...(extra ?? {}),
+    rating: extra?.rating ?? estimateMatchRating(best),
+  };
+}
+
+function toPersonalBest(
+  match: NormalizedMatch | undefined,
+  value: number
+): PersonalBestRecord | null {
+  if (!match || !Number.isFinite(value) || value <= 0) return null;
+  return {
+    value,
+    map: match.map,
+    score: match.score,
+    won: match.won,
+  };
+}
+
+function computePersonalBests(matches: NormalizedMatch[]): PersonalBests {
+  if (matches.length === 0) {
+    return {
+      mostKills: null,
+      highestAdr: null,
+      highestRating: null,
+      highestHs: null,
+    };
+  }
+
+  const byKills = [...matches].sort((a, b) => b.kills - a.kills || b.kd - a.kd)[0];
+  const adrMatches = matches.filter((m) => m.adr > 0);
+  const byAdr = [...adrMatches].sort((a, b) => b.adr - a.adr || b.kills - a.kills)[0];
+  const byRating = [...matches]
+    .map((m) => ({ m, rating: estimateMatchRating(m) }))
+    .sort((a, b) => b.rating - a.rating || b.m.kills - a.m.kills)[0];
+
+  const hsEligible = matches.filter((m) => m.kills >= 10 && m.hsPercent > 0);
+  const hsPool = hsEligible.length > 0 ? hsEligible : matches.filter((m) => m.hsPercent > 0);
+  const byHs = [...hsPool].sort((a, b) => b.hsPercent - a.hsPercent || b.kills - a.kills)[0];
+
+  return {
+    mostKills: toPersonalBest(byKills, byKills?.kills ?? 0),
+    highestAdr: toPersonalBest(byAdr, byAdr ? roundTo(byAdr.adr, 1) : 0),
+    highestRating: byRating ? toPersonalBest(byRating.m, byRating.rating) : null,
+    highestHs: toPersonalBest(byHs, byHs ? roundTo(byHs.hsPercent, 1) : 0),
+  };
 }
 
 function computeTimeOfDay(matches: NormalizedMatch[]): WrappedData['timeOfDay'] {
@@ -434,18 +520,33 @@ function computeTimeOfDay(matches: NormalizedMatch[]): WrappedData['timeOfDay'] 
 
 function computeSocial(
   teammates: TeammateRecord[] = [],
-  rivals: RivalRecord[] = []
+  rivals: RivalRecord[] = [],
+  overallWinRate = 50,
+  sampledLobbyCount = 0
 ): WrappedData['social'] {
-  const frequentDuos = teammates.filter((t) => t.matches >= 2);
-  const duoPool = frequentDuos.length > 0 ? frequentDuos : teammates;
+  const enriched = teammates.map((t) => ({
+    ...t,
+    losses: t.losses ?? Math.max(0, t.matches - t.wins),
+    winRateDelta:
+      typeof t.winRateDelta === 'number'
+        ? t.winRateDelta
+        : roundTo(t.winRate - overallWinRate, 1),
+  }));
+
+  const frequentDuos = enriched.filter((t) => t.matches >= 2);
+  const duoPool = frequentDuos.length > 0 ? frequentDuos : enriched;
 
   const mostPlayedWith =
     [...duoPool].sort((a, b) => b.matches - a.matches || b.winRate - a.winRate)[0] ?? null;
 
-  const eligibleBestDuo = teammates.filter((t) => t.matches >= 3);
+  const eligibleBestDuo = enriched.filter((t) => t.matches >= 3);
   const bestDuoPool = eligibleBestDuo.length > 0 ? eligibleBestDuo : duoPool;
   const bestDuo =
     [...bestDuoPool].sort((a, b) => b.winRate - a.winRate || b.matches - a.matches)[0] ?? null;
+
+  const topTeammates = [...enriched]
+    .sort((a, b) => b.matches - a.matches || b.winRate - a.winRate)
+    .slice(0, 4);
 
   const nemesisPool = rivals.filter((r) => r.matches >= 2 && r.lossesAgainst >= 2);
   const nemesis =
@@ -460,6 +561,8 @@ function computeSocial(
   return {
     bestDuo,
     mostPlayedWith,
+    topTeammates,
+    sampledLobbyCount,
     nemesis,
     isSoloWarrior,
   };
@@ -862,9 +965,15 @@ export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
       : input.lifetimeFallback?.longestWinStreak;
 
   const streaks = computeStreaks(sortedMatches, longestWinHint);
-  const bestMatch = computeBestMatch(sortedMatches);
+  const bestMatch = computeBestMatch(sortedMatches, input.bestMatchExtra);
+  const personalBests = computePersonalBests(sortedMatches);
   const timeOfDay = computeTimeOfDay(sortedMatches);
-  const social = computeSocial(input.teammates, input.rivals);
+  const social = computeSocial(
+    input.teammates,
+    input.rivals,
+    overview.winRate,
+    input.sampledLobbyCount ?? sortedMatches.length
+  );
   const traits = computeTraits(overview, maps, sortedMatches);
   const archetype = classifyArchetype(
     input.profile,
@@ -885,6 +994,8 @@ export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
     maps,
     streaks,
     bestMatch,
+    personalBests,
+    advancedStats: input.advancedStats ?? null,
     timeOfDay,
     social,
     archetype,

@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeWrappedAnalytics, normalizeTimestampMs, safeNum } from '../analytics';
+import {
+  computeWrappedAnalytics,
+  estimateMatchRating,
+  normalizeTimestampMs,
+  safeNum,
+} from '../analytics';
 import { getDemoWrappedData, isDemoNickname } from '../demo-data';
-import { buildLifetimeAggregate } from '../faceit-api';
+import { buildLifetimeAggregate, extractAdvancedStats, parseRatePercent } from '../faceit-api';
 import { normalizeMapName } from '../maps';
 import type { NormalizedMatch, PlayerProfile } from '@/types/wrapped';
 
@@ -479,4 +484,57 @@ test('realistic CS2 multi-kill rates (1.5-2.0/game) do not force entry-demon or 
   });
   assert.equal(mateiasu.archetype.id, 'stat-padder');
   assert.equal(mateiasu.archetype.traits.impact < 100, true);
+});
+
+test('estimateMatchRating, parseRatePercent, extractAdvancedStats, personalBests, and squad stats work cleanly', () => {
+  const avgMatch = makeMatch({ kills: 16, deaths: 16, assists: 4, rounds: 22, adr: 76 });
+  const carryMatch = makeMatch({ kills: 31, deaths: 11, assists: 6, rounds: 22, adr: 128 });
+  const avgRating = estimateMatchRating(avgMatch);
+  const carryRating = estimateMatchRating(carryMatch);
+  assert.equal(avgRating >= 0.85 && avgRating <= 1.2, true);
+  assert.equal(carryRating > 1.5, true);
+
+  assert.equal(parseRatePercent('0.54'), 54);
+  assert.equal(parseRatePercent('54%'), 54);
+  assert.equal(parseRatePercent('54'), 54);
+  assert.equal(parseRatePercent('1'), 100);
+  assert.equal(parseRatePercent('0'), 0);
+
+  const adv = extractAdvancedStats({
+    lifetime: {
+      '1v1 Win Rate': '0.44',
+      'Total 1v1 Wins': '22',
+      'Total 1v1 Count': '50',
+      '1v2 Win Rate': '20%',
+      'Total 1v2 Wins': '6',
+      'Total 1v2 Count': '30',
+      'Entry Success Rate': '53',
+      'Entry Rate': '0.24',
+      'Total Entry Wins': '159',
+      'Total Entry Count': '300',
+      'Utility Damage per Round': '5.4',
+      'Utility Success Rate': '38%',
+      'Enemies Flashed per Round': '0.31',
+      'Flash Success Rate': '0.52',
+    },
+  });
+  assert.ok(adv);
+  assert.equal(adv.clutch1v1WinRate, 44);
+  assert.equal(adv.clutch1v2WinRate, 20);
+  assert.equal(adv.entrySuccessRate, 53);
+  assert.equal(adv.entryRate, 24);
+  assert.equal(adv.utilityDamagePerRound, 5.4);
+  assert.equal(adv.enemiesFlashedPerRound, 0.31);
+  assert.equal(adv.flashSuccessRate, 52);
+
+  const demo = getDemoWrappedData('s1mple_demo', '100');
+  assert.ok(demo.bestMatch);
+  assert.equal(demo.bestMatch.rating > 1.2, true);
+  assert.ok(demo.personalBests.mostKills);
+  assert.ok(demo.personalBests.highestAdr);
+  assert.ok(demo.personalBests.highestRating);
+  assert.ok(demo.advancedStats);
+  assert.ok(demo.social.mostPlayedWith);
+  assert.equal(typeof demo.social.mostPlayedWith.winRateDelta, 'number');
+  assert.equal(demo.social.topTeammates.length >= 2, true);
 });
