@@ -475,10 +475,13 @@ function computeTraits(
   );
   const precision = clamp((overview.hsPercent / 68) * 100);
   const impact = clamp(
-    (overview.winRate / 65) * 55 +
-      ((overview.tripleKills + overview.quadroKills * 2 + overview.pentaKills * 4) /
-        Math.max(1, overview.matches)) *
-        45
+    (overview.winRate / 65) * 45 +
+      Math.min(
+        55,
+        ((overview.tripleKills + overview.quadroKills * 2 + overview.pentaKills * 4) /
+          Math.max(1, overview.matches)) *
+          22
+      )
   );
 
   // Consistency based on K/D variance across matches
@@ -521,12 +524,14 @@ function classifyArchetype(
   const topMapShare = topMap ? topMap.matches / safeMatches : 0;
   const activeMaps = maps.list.filter((m) => m.matches >= 3).length;
 
+  const totalTimedMatches = Math.max(
+    1,
+    timeOfDay.buckets.reduce((sum, b) => sum + b.matches, 0)
+  );
   const lateNight = timeOfDay.buckets.find((b) => b.id === 'latenight');
-  const lateNightShare = lateNight ? lateNight.matches / safeMatches : 0;
+  const lateNightShare = lateNight ? lateNight.matches / totalTimedMatches : 0;
 
-  const multiKills = overview.tripleKills + overview.quadroKills + overview.pentaKills;
-  const multiKillRate = multiKills / safeMatches;
-  const bigMultiRate = (overview.quadroKills * 2 + overview.pentaKills * 5) / safeMatches;
+  const bigMultiRate = (overview.quadroKills + overview.pentaKills * 3) / safeMatches;
   const mvpRate = overview.mvps / safeMatches;
   const assistRate = overview.assists / safeMatches;
 
@@ -602,8 +607,14 @@ function classifyArchetype(
         'You told yourself "one last win before bed" three hours ago. High-variance 2 AM lobbies are where your legend was forged.',
       score:
         (lateNight?.matches ?? 0) >= 6 &&
-        (lateNightShare >= 0.3 || timeOfDay.dangerZone?.id === 'latenight')
-          ? 70 + lateNightShare * 60 + (timeOfDay.dangerZone?.id === 'latenight' ? 14 : 0)
+        (lateNightShare >= 0.28 ||
+          (timeOfDay.dangerZone?.id === 'latenight' &&
+            (timeOfDay.goldenHour?.winRate ?? 0) - (lateNight?.winRate ?? 0) >= 6))
+          ? 64 +
+            Math.min(
+              22,
+              lateNightShare * 35 + (timeOfDay.dangerZone?.id === 'latenight' ? 10 : 0)
+            )
           : 0,
     },
     {
@@ -613,7 +624,10 @@ function classifyArchetype(
       badge: 'TAP SURGEON',
       accentColor: '#B8FF3B',
       description: `A lethal ${overview.hsPercent}% headshot rate. Why spray body shots when first-bullet accuracy ends the duel instantly?`,
-      score: overview.hsPercent >= 56 ? 62 + (overview.hsPercent - 56) * 2.2 : 0,
+      score:
+        overview.hsPercent >= 55
+          ? 62 + Math.min(24, (overview.hsPercent - 55) * 1.8)
+          : 0,
     },
     {
       id: 'awp-turret',
@@ -623,8 +637,8 @@ function classifyArchetype(
       accentColor: '#F5B841',
       description: `${overview.kd.toFixed(2)} K/D with only ${overview.hsPercent}% headshots. Heads are overrated when AWP chest tags and disciplined sprays drop everyone anyway.`,
       score:
-        overview.kd >= 1.1 && overview.hsPercent > 0 && overview.hsPercent <= 39
-          ? 64 + (39 - overview.hsPercent) * 1.8 + (overview.kd - 1.1) * 20
+        overview.kd >= 1.08 && overview.hsPercent > 0 && overview.hsPercent <= 40
+          ? 62 + Math.min(24, (40 - overview.hsPercent) * 1.6 + (overview.kd - 1.08) * 16)
           : 0,
     },
     {
@@ -635,8 +649,8 @@ function classifyArchetype(
       accentColor: '#C084FC',
       description: `Posting a ${overview.kd.toFixed(2)} K/D while stuck at a ${overview.winRate}% win rate. Either your teammates are allergic to trading or you love saving for next round.`,
       score:
-        overview.kd >= 1.14 && overview.winRate <= 48
-          ? 62 + (overview.kd - 1.14) * 35 + (48 - overview.winRate) * 2.1
+        overview.kd >= 1.1 && overview.winRate <= 48.5
+          ? 62 + Math.min(22, (overview.kd - 1.1) * 28 + (48.5 - overview.winRate) * 1.6)
           : 0,
     },
     {
@@ -646,13 +660,10 @@ function classifyArchetype(
       badge: 'SPACE CREATOR',
       accentColor: '#FF5500',
       description:
-        'First into the site, first to crack the defense open. Relentless damage output and multi-kill bursts turn stalemates into round wins.',
+        'First into the site, first to crack the defense open. Relentless damage output and high kills-per-round turn stalemates into round wins.',
       score:
-        (overview.hasAdrData && overview.adr >= 91 && overview.kr >= 0.77) ||
-        multiKillRate >= 1.55
-          ? 56 +
-            (overview.hasAdrData ? Math.max(0, overview.adr - 91) * 1.4 : 0) +
-            Math.max(0, multiKillRate - 1.55) * 16
+        overview.hasAdrData && overview.adr >= 94 && overview.kr >= 0.8
+          ? 58 + Math.min(22, (overview.adr - 94) * 1.5 + (overview.kr - 0.8) * 40)
           : 0,
     },
     {
@@ -663,8 +674,8 @@ function classifyArchetype(
       accentColor: '#FF8A33',
       description: `${overview.quadroKills.toLocaleString()} 4Ks and ${overview.pentaKills.toLocaleString()} Aces—you do not settle for single trades when an entire site execute can be shut down.`,
       score:
-        bigMultiRate >= 0.48 || (overview.pentaKills >= 3 && overview.matches <= 200)
-          ? 58 + bigMultiRate * 26 + Math.min(20, overview.pentaKills * 4)
+        bigMultiRate >= 0.55 && overview.quadroKills + overview.pentaKills >= 4
+          ? 56 + Math.min(20, (bigMultiRate - 0.55) * 30 + 6)
           : 0,
     },
     {
@@ -699,8 +710,8 @@ function classifyArchetype(
       accentColor: '#FFB800',
       description: `A ${overview.winRate}% win rate with a ${streaks.longestWin}-match heater. Converting tight late rounds and overtime maps is your signature.`,
       score:
-        overview.winRate >= 54 && streaks.longestWin >= 6
-          ? 57 + (overview.winRate - 54) * 1.8 + (streaks.longestWin - 6) * 2.5
+        overview.winRate >= 53 && streaks.longestWin >= 5
+          ? 57 + Math.min(22, (overview.winRate - 53) * 1.6 + (streaks.longestWin - 5) * 2.2)
           : 0,
     },
     {
@@ -740,8 +751,8 @@ function classifyArchetype(
       accentColor: '#3FE08C',
       description: `${activeMaps} maps in active rotation with no crutch pick. Captains love queuing with you because you never force a veto.`,
       score:
-        activeMaps >= 6 && topMapShare <= 0.27 && traits.versatility >= 80
-          ? 52 + (activeMaps - 5) * 3 + (0.28 - topMapShare) * 35
+        activeMaps >= 6 && topMapShare <= 0.28 && traits.versatility >= 78
+          ? 53 + Math.min(13, (activeMaps - 5) * 2.5 + (0.28 - topMapShare) * 30)
           : 0,
     },
     {
@@ -753,8 +764,8 @@ function classifyArchetype(
       description:
         'Flash assists, solo site holds, and selfless trades. Your teammates get the highlight clips because you set up the entire round.',
       score:
-        assistRate >= 4.5 && overview.kd < 1.08
-          ? 60 + (assistRate - 4.5) * 10 + (1.08 - overview.kd) * 25
+        assistRate >= 4.2 && overview.kd < 1.08
+          ? 60 + Math.min(20, (assistRate - 4.2) * 10 + (1.08 - overview.kd) * 20)
           : 0,
     },
     {

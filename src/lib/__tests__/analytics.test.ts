@@ -425,3 +425,77 @@ test('16-archetype classifier assigns varied archetypes without over-triggering 
   assert.equal(getDemoWrappedData('MidnightTilter', '100').archetype.id, 'midnight-gambler');
   assert.equal(getDemoWrappedData('SupportAnchor', '100').archetype.id, 'unsung-anchor');
 });
+
+test('realistic CS2 multi-kill rates (1.5-2.0/game) do not force entry-demon or max impact', () => {
+  const mapCycle = ['Mirage', 'Inferno', 'Ancient', 'Nuke', 'Anubis', 'Dust II', 'Vertigo'];
+  const sample = Array.from({ length: 28 }, (_, i) =>
+    makeMatch({
+      matchId: `mk-${i}`,
+      map: mapCycle[i % mapCycle.length],
+      won: i % 2 === 0,
+      kills: 19,
+      deaths: 17,
+      rounds: 23,
+      kd: 1.12,
+      kr: 0.78,
+      adr: 86,
+      headshots: 9,
+      hsPercent: 48,
+      mvps: 2,
+      tripleKills: 2, // multiKillRate ~ 2.0/game
+      quadroKills: 0,
+      pentaKills: 0,
+    })
+  );
+
+  // Typical Level 10 7-map rifler with 1.8-2.0 multi-kills/game -> NOT entry-demon
+  const rifler = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: { ...BASE_PROFILE, skillLevel: 10 },
+    matches: sample,
+  });
+  assert.notEqual(rifler.archetype.id, 'entry-demon');
+  assert.equal(rifler.archetype.traits.impact < 100, true);
+
+  // Mateiasu-like profile (1079 matches, 47% WR, 1.14 K/D, 87.3 ADR, 42% HS, 1.91 multi-kills/game) -> K/D Merchant
+  const mateiasu = computeWrappedAnalytics({
+    source: 'live',
+    range: 'all',
+    profile: { ...BASE_PROFILE, skillLevel: 6, elo: 1275 },
+    matches: sample,
+    lifetimeAggregate: {
+      matches: 1079,
+      wins: 507,
+      winRate: 47,
+      kd: 1.14,
+      kr: 0.76,
+      adr: 87.3,
+      hsPercent: 42,
+      longestWinStreak: 8,
+      kills: 20500,
+      deaths: 17980,
+      assists: 4100,
+      rounds: 26900,
+      headshots: 8610,
+      mvps: 2500,
+      tripleKills: 1700,
+      quadroKills: 320,
+      pentaKills: 45,
+      maps: mapCycle.map((m, idx) => ({
+        map: m,
+        matches: 150 + idx,
+        wins: 70 + idx,
+        losses: 80,
+        winRate: 47,
+        avgKd: 1.14,
+        avgAdr: 87.3,
+        avgHsPercent: 42,
+        accentColor: '#FF5500',
+        callout: 'Active Duty',
+      })),
+    },
+  });
+  assert.equal(mateiasu.archetype.id, 'stat-padder');
+  assert.equal(mateiasu.archetype.traits.impact < 100, true);
+});
