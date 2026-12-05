@@ -479,104 +479,6 @@ export function buildLifetimeAggregate(
   };
 }
 
-/**
- * Merges CS2 and legacy CS:GO career aggregates for All-Time recaps while keeping CS2 ADR intact.
- */
-export function mergeLifetimeAggregates(
-  cs2Agg?: LifetimeAggregate,
-  csgoAgg?: LifetimeAggregate
-): LifetimeAggregate | undefined {
-  if (!cs2Agg && !csgoAgg) return undefined;
-  if (!cs2Agg) return csgoAgg;
-  if (!csgoAgg) return cs2Agg;
-
-  const matches = cs2Agg.matches + csgoAgg.matches;
-  const wins = cs2Agg.wins + csgoAgg.wins;
-  const winRate = matches > 0 ? Math.round((wins / matches) * 1000) / 10 : 0;
-
-  const kills = cs2Agg.kills + csgoAgg.kills;
-  const deaths = cs2Agg.deaths + csgoAgg.deaths;
-  const assists = cs2Agg.assists + csgoAgg.assists;
-  const rounds = cs2Agg.rounds + csgoAgg.rounds;
-  const headshots = cs2Agg.headshots + csgoAgg.headshots;
-  const mvps = cs2Agg.mvps + csgoAgg.mvps;
-  const tripleKills = cs2Agg.tripleKills + csgoAgg.tripleKills;
-  const quadroKills = cs2Agg.quadroKills + csgoAgg.quadroKills;
-  const pentaKills = cs2Agg.pentaKills + csgoAgg.pentaKills;
-
-  const weightedByMatches = (aVal: number, aM: number, bVal: number, bM: number, dec = 2): number => {
-    const wA = aVal > 0 ? aM : 0;
-    const wB = bVal > 0 ? bM : 0;
-    const denom = wA + wB;
-    if (denom <= 0) return 0;
-    const factor = 10 ** dec;
-    return Math.round(((aVal * wA + bVal * wB) / denom) * factor) / factor;
-  };
-
-  const kd =
-    deaths > 0
-      ? Math.round((kills / deaths) * 100) / 100
-      : weightedByMatches(cs2Agg.kd, cs2Agg.matches, csgoAgg.kd, csgoAgg.matches, 2);
-  const kr =
-    rounds > 0 && kills > 0
-      ? Math.round((kills / rounds) * 100) / 100
-      : weightedByMatches(cs2Agg.kr, cs2Agg.matches, csgoAgg.kr, csgoAgg.matches, 2);
-  const adr = weightedByMatches(cs2Agg.adr, cs2Agg.matches, csgoAgg.adr, csgoAgg.matches, 1);
-  const hsPercent =
-    kills > 0 && headshots > 0
-      ? Math.round((headshots / kills) * 1000) / 10
-      : weightedByMatches(cs2Agg.hsPercent, cs2Agg.matches, csgoAgg.hsPercent, csgoAgg.matches, 1);
-
-  const mergedMaps = new Map<string, MapSummary>();
-  for (const m of [...cs2Agg.maps, ...csgoAgg.maps]) {
-    const existing = mergedMaps.get(m.map);
-    if (!existing) {
-      mergedMaps.set(m.map, { ...m });
-      continue;
-    }
-    const totalM = existing.matches + m.matches;
-    const totalW = existing.wins + m.wins;
-    const totalL = Math.max(0, totalM - totalW);
-    mergedMaps.set(m.map, {
-      ...existing,
-      matches: totalM,
-      wins: totalW,
-      losses: totalL,
-      winRate: totalM > 0 ? Math.round((totalW / totalM) * 1000) / 10 : 0,
-      avgKd: weightedByMatches(existing.avgKd, existing.matches, m.avgKd, m.matches, 2),
-      avgAdr: weightedByMatches(existing.avgAdr, existing.matches, m.avgAdr, m.matches, 1),
-      avgHsPercent: weightedByMatches(
-        existing.avgHsPercent,
-        existing.matches,
-        m.avgHsPercent,
-        m.matches,
-        1
-      ),
-    });
-  }
-
-  return {
-    matches,
-    wins,
-    winRate,
-    kd,
-    kr,
-    adr,
-    hsPercent,
-    longestWinStreak: Math.max(cs2Agg.longestWinStreak, csgoAgg.longestWinStreak),
-    kills,
-    deaths,
-    assists,
-    rounds,
-    headshots,
-    mvps,
-    tripleKills,
-    quadroKills,
-    pentaKills,
-    maps: Array.from(mergedMaps.values()),
-  };
-}
-
 async function fetchMatchesForRange(
   playerId: string,
   range: TimeRange,
@@ -778,11 +680,8 @@ export async function fetchFaceitWrapped(
     activatedAt: player.activated_at ?? '',
   };
 
-  const [lifetimeStats, csgoStats, normalizedMatches, history] = await Promise.all([
+  const [lifetimeStats, normalizedMatches, history] = await Promise.all([
     faceitGet<FaceitLifetimeStatsResponse>(`/players/${player.player_id}/stats/cs2`, apiKey, true),
-    range === 'all'
-      ? faceitGet<FaceitLifetimeStatsResponse>(`/players/${player.player_id}/stats/csgo`, apiKey, true)
-      : Promise.resolve(null),
     fetchMatchesForRange(player.player_id, range, apiKey),
     faceitGet<FaceitHistoryResponse>(
       `/players/${player.player_id}/history?game=cs2&offset=0&limit=50`,
@@ -793,10 +692,7 @@ export async function fetchFaceitWrapped(
 
   const { teammates, rivals } = extractSocialFromHistory(player.player_id, history);
   const lt = lifetimeStats?.lifetime ?? {};
-  const lifetimeAggregate =
-    range === 'all'
-      ? mergeLifetimeAggregates(buildLifetimeAggregate(lifetimeStats), buildLifetimeAggregate(csgoStats))
-      : undefined;
+  const lifetimeAggregate = range === 'all' ? buildLifetimeAggregate(lifetimeStats) : undefined;
 
   return computeWrappedAnalytics({
     source: 'live',

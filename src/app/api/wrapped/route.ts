@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
     const data = await fetchFaceitWrapped(nickname, range, apiKey);
     const headers: Record<string, string> = {};
     if (usingServerKey) {
-      headers['Cache-Control'] = 'public, s-maxage=300, stale-while-revalidate=600';
+      headers['Cache-Control'] = 'public, s-maxage=120, stale-while-revalidate=300';
     }
     return NextResponse.json(data, { headers });
   } catch (err) {
