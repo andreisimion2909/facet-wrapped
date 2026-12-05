@@ -42,7 +42,7 @@ function WrappedPlayerContent({ decodedNickname }: { decodedNickname: string }) 
 
   const range = (searchParams.get('range') as TimeRange) || '100';
   const forceDemo = searchParams.get('demo') === '1';
-  const initialSlide = searchParams.get('view') === 'summary' ? 7 : 0;
+  const initialSlide = searchParams.get('view') === 'summary' ? 8 : 0;
 
   const [data, setData] = useState<WrappedData | null>(null);
   const [loading, setLoading] = useState(true);

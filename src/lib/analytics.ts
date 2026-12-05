@@ -1,4 +1,5 @@
 import { getMapMeta, normalizeMapName } from './maps';
+import { matchProPlayer } from './pro-comparison';
 import type {
   AdvancedCombatStats,
   ArchetypeResult,
@@ -984,6 +985,12 @@ export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
     social,
     traits
   );
+  const proComparison = matchProPlayer({
+    overview,
+    maps,
+    advancedStats: input.advancedStats ?? null,
+    traits,
+  });
 
   return {
     source: input.source,
@@ -999,6 +1006,7 @@ export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
     timeOfDay,
     social,
     archetype,
+    proComparison,
     matches: sortedMatches.slice(0, 25),
   };
 }

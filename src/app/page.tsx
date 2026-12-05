@@ -106,7 +106,7 @@ export default function HomePage() {
           <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[#FF5500]/18 blur-3xl" />
           <div className="relative mx-auto max-w-3xl text-center">
             <div className="inline-flex items-center gap-2 rounded-full border border-[#FF5500]/30 bg-[#FF5500]/10 px-3.5 py-1 font-mono-num text-xs font-semibold uppercase tracking-wider text-[#FF5500]">
-              <Sparkles className="h-3.5 w-3.5" /> 8-Chapter CS2 Story + Shareable Card
+              <Sparkles className="h-3.5 w-3.5" /> 9-Chapter CS2 Story + Shareable Card
             </div>
             <h1 className="mt-5 font-display text-5xl font-extrabold uppercase leading-[0.94] tracking-tight text-white sm:text-7xl">
               Your FACEIT Season, Unwrapped.
@@ -184,7 +184,7 @@ export default function HomePage() {
               </h2>
             </div>
             <p className="text-sm text-slate-400">
-              Click any profile to launch the full 8-slide Wrapped experience.
+              Click any profile to launch the full 9-slide Wrapped experience.
             </p>
           </div>
 

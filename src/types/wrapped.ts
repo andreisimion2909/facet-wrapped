@@ -170,6 +170,40 @@ export interface WrappedOverview {
   hasAdrData: boolean;
 }
 
+export interface ProStatComparison {
+  label: string;
+  you: string;
+  pro: string;
+  youPct: number;
+  proPct: number;
+}
+
+export interface ProRunnerUp {
+  id: string;
+  name: string;
+  team: string;
+  country: string;
+  role: string;
+  matchPercent: number;
+}
+
+export interface ProComparisonResult {
+  primary: {
+    id: string;
+    name: string;
+    team: string;
+    country: string;
+    role: string;
+    accentColor: string;
+    tagline: string;
+    matchPercent: number;
+    signatureMaps: string[];
+    whyYouMatch: string[];
+    statComparison: ProStatComparison[];
+  };
+  runnersUp: ProRunnerUp[];
+}
+
 export interface WrappedData {
   source: 'live' | 'demo';
   range: TimeRange;
@@ -205,5 +239,6 @@ export interface WrappedData {
     isSoloWarrior: boolean;
   };
   archetype: ArchetypeResult;
+  proComparison: ProComparisonResult;
   matches: NormalizedMatch[];
 }

@@ -9,6 +9,7 @@ import {
 import { getDemoWrappedData, isDemoNickname } from '../demo-data';
 import { buildLifetimeAggregate, extractAdvancedStats, parseRatePercent } from '../faceit-api';
 import { normalizeMapName } from '../maps';
+import { matchProPlayer } from '../pro-comparison';
 import type { NormalizedMatch, PlayerProfile } from '@/types/wrapped';
 
 const BASE_PROFILE: PlayerProfile = {
@@ -537,4 +538,110 @@ test('estimateMatchRating, parseRatePercent, extractAdvancedStats, personalBests
   assert.ok(demo.social.mostPlayedWith);
   assert.equal(typeof demo.social.mostPlayedWith.winRateDelta, 'number');
   assert.equal(demo.social.topTeammates.length >= 2, true);
+});
+
+test('matchProPlayer matches headshot, AWPer, and IGL playstyles accurately', () => {
+  const baseMaps = {
+    list: [],
+    mostPlayed: null,
+    bestMap: null,
+    worstMap: null,
+  };
+  const baseTraits = {
+    firepower: 75,
+    precision: 70,
+    consistency: 82,
+    impact: 72,
+    versatility: 75,
+  };
+
+  // High HS% (65%) rifler -> b1t / Twistzz / donk
+  const hsPro = matchProPlayer({
+    overview: {
+      matches: 100,
+      wins: 55,
+      losses: 45,
+      winRate: 55,
+      rounds: 2200,
+      estimatedHours: 64,
+      kills: 1950,
+      deaths: 1650,
+      assists: 400,
+      kd: 1.18,
+      kr: 0.89,
+      adr: 80.5,
+      headshots: 1268,
+      hsPercent: 65,
+      mvps: 300,
+      tripleKills: 80,
+      quadroKills: 15,
+      pentaKills: 2,
+      hasAdrData: true,
+    },
+    maps: baseMaps,
+    advancedStats: null,
+    traits: baseTraits,
+  });
+  assert.equal(['b1t', 'twistzz', 'donk'].includes(hsPro.primary.id), true);
+  assert.equal(hsPro.primary.matchPercent >= 65 && hsPro.primary.matchPercent <= 98, true);
+  assert.equal(hsPro.runnersUp.length, 2);
+  assert.equal(hsPro.primary.whyYouMatch.length >= 2, true);
+
+  // Low HS% (32%) + high K/D (1.30) -> AWPer (m0NESY or sh1ro)
+  const awpPro = matchProPlayer({
+    overview: {
+      matches: 100,
+      wins: 56,
+      losses: 44,
+      winRate: 56,
+      rounds: 2200,
+      estimatedHours: 64,
+      kills: 2050,
+      deaths: 1575,
+      assists: 330,
+      kd: 1.3,
+      kr: 0.93,
+      adr: 82.0,
+      headshots: 656,
+      hsPercent: 32,
+      mvps: 320,
+      tripleKills: 85,
+      quadroKills: 18,
+      pentaKills: 3,
+      hasAdrData: true,
+    },
+    maps: baseMaps,
+    advancedStats: null,
+    traits: baseTraits,
+  });
+  assert.equal(['monesy', 'sh1ro'].includes(awpPro.primary.id), true);
+
+  // High assists (5.8/game) + modest K/D (0.90) -> IGL (apEX or karrigan)
+  const iglPro = matchProPlayer({
+    overview: {
+      matches: 100,
+      wins: 52,
+      losses: 48,
+      winRate: 52,
+      rounds: 2200,
+      estimatedHours: 64,
+      kills: 1440,
+      deaths: 1600,
+      assists: 580,
+      kd: 0.9,
+      kr: 0.65,
+      adr: 71.0,
+      headshots: 662,
+      hsPercent: 46,
+      mvps: 190,
+      tripleKills: 35,
+      quadroKills: 5,
+      pentaKills: 0,
+      hasAdrData: true,
+    },
+    maps: baseMaps,
+    advancedStats: null,
+    traits: { ...baseTraits, consistency: 65 },
+  });
+  assert.equal(['apex', 'karrigan'].includes(iglPro.primary.id), true);
 });

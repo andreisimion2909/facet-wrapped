@@ -38,18 +38,20 @@ const SLIDE_TITLES = [
   'Server Log',
   'Combat DNA',
   'Map Kingdom',
-  'Peak & Streaks',
+  'Hard-Carry',
   'Clock & Tilt',
   'Squad & Rivals',
   'Archetype',
+  'Pro Twin',
   'Card Studio',
 ];
 
+const LAST_SLIDE = SLIDE_TITLES.length - 1;
 const SLIDE_DURATION_MS = 7000;
 
 export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
-  const [slide, setSlide] = useState(() => Math.max(0, Math.min(7, initialSlide)));
-  const [paused, setPaused] = useState(initialSlide === 7);
+  const [slide, setSlide] = useState(() => Math.max(0, Math.min(LAST_SLIDE, initialSlide)));
+  const [paused, setPaused] = useState(initialSlide === LAST_SLIDE);
   const [exportOptions, setExportOptions] = useState<CardExportOptions>({
     format: 'story',
     theme: 'signal',
@@ -60,10 +62,10 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [copiedFlex, setCopiedFlex] = useState(false);
 
-  const isSummarySlide = slide === 7;
+  const isSummarySlide = slide === LAST_SLIDE;
 
   const goNext = useCallback(() => {
-    setSlide((s) => (s < 7 ? s + 1 : s));
+    setSlide((s) => (s < LAST_SLIDE ? s + 1 : s));
   }, []);
 
   const goPrev = useCallback(() => {
@@ -146,8 +148,8 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
       {/* Top Story Navigation & Progress */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B0C0F]/90 backdrop-blur-md">
         <div className="mx-auto max-w-5xl px-4 py-3">
-          {/* 8 Segmented Progress Bars */}
-          <div className="mb-3 grid grid-cols-8 gap-1.5" role="tablist" aria-label="Story slides">
+          {/* 9 Segmented Progress Bars */}
+          <div className="mb-3 grid grid-cols-9 gap-1.5" role="tablist" aria-label="Story slides">
             {SLIDE_TITLES.map((title, idx) => {
               const isPast = idx < slide;
               const isCurrent = idx === slide;
@@ -205,7 +207,7 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
 
             <div className="flex items-center gap-2">
               <span className="hidden font-mono-num text-xs text-slate-400 sm:inline">
-                {slide + 1} / 8 • {SLIDE_TITLES[slide]}
+                {slide + 1} / {SLIDE_TITLES.length} • {SLIDE_TITLES[slide]}
               </span>
               {!isSummarySlide && (
                 <>
@@ -221,7 +223,7 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      setSlide(7);
+                      setSlide(LAST_SLIDE);
                       setPaused(true);
                     }}
                     className="rounded-lg bg-[#FF5500]/15 px-3 py-1.5 text-xs font-semibold text-[#FF5500] transition hover:bg-[#FF5500]/25"
@@ -1285,15 +1287,202 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
               </div>
             )}
 
-            {/* SLIDE 7: SHAREABLE CARD STUDIO + FULL RECAP */}
+            {/* SLIDE 7: PRO TWIN COMPARISON */}
             {slide === 7 && (
+              <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#13161F] p-6 sm:p-10">
+                <div
+                  className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full opacity-25 blur-3xl"
+                  style={{ backgroundColor: data.proComparison.primary.accentColor }}
+                />
+                <div className="relative">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div
+                      className="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono-num text-xs font-bold"
+                      style={{
+                        borderColor: `${data.proComparison.primary.accentColor}55`,
+                        backgroundColor: `${data.proComparison.primary.accentColor}1A`,
+                        color: data.proComparison.primary.accentColor,
+                      }}
+                    >
+                      CHAPTER 08 // PRO PLAYSTYLE TWIN
+                    </div>
+                    <span
+                      className="rounded-xl border px-3.5 py-1.5 font-mono-num text-sm font-bold"
+                      style={{
+                        borderColor: `${data.proComparison.primary.accentColor}55`,
+                        backgroundColor: `${data.proComparison.primary.accentColor}1A`,
+                        color: data.proComparison.primary.accentColor,
+                      }}
+                    >
+                      {data.proComparison.primary.matchPercent}% PLAYSTYLE MATCH
+                    </span>
+                  </div>
+
+                  <div className="mt-5 flex flex-wrap items-baseline gap-3">
+                    <h2 className="font-display text-5xl font-extrabold uppercase leading-none text-white sm:text-7xl">
+                      {data.proComparison.primary.name}
+                    </h2>
+                    <span className="rounded-lg border border-white/12 bg-white/5 px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-200">
+                      {data.proComparison.primary.team} • {data.proComparison.primary.country}
+                    </span>
+                    <span
+                      className="rounded-lg px-2.5 py-1 font-mono-num text-xs font-bold uppercase"
+                      style={{
+                        backgroundColor: `${data.proComparison.primary.accentColor}22`,
+                        color: data.proComparison.primary.accentColor,
+                      }}
+                    >
+                      {data.proComparison.primary.role}
+                    </span>
+                  </div>
+                  <p className="mt-3 max-w-2xl text-base leading-relaxed text-slate-200">
+                    {data.proComparison.primary.tagline}
+                  </p>
+
+                  {/* 2-Column Comparison */}
+                  <div className="mt-8 grid gap-6 lg:grid-cols-2">
+                    {/* Left: Dual Bar Stat Comparison */}
+                    <div className="space-y-4 rounded-2xl border border-white/8 bg-[#0B0C0F] p-5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-num text-xs uppercase tracking-wider text-slate-400">
+                          You vs. {data.proComparison.primary.name}
+                        </span>
+                        <div className="flex items-center gap-3 font-mono-num text-[11px]">
+                          <span className="flex items-center gap-1.5 text-white">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: data.proComparison.primary.accentColor }}
+                            />
+                            You
+                          </span>
+                          <span className="flex items-center gap-1.5 text-slate-400">
+                            <span className="h-2 w-2 rounded-full bg-slate-500" />
+                            Pro Benchmark
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
+                        {data.proComparison.primary.statComparison.map((row) => (
+                          <div key={row.label} className="space-y-1.5">
+                            <div className="flex items-center justify-between font-mono-num text-xs">
+                              <span className="text-slate-300">{row.label}</span>
+                              <span>
+                                <span className="font-bold text-white">{row.you}</span>
+                                <span className="mx-1.5 text-slate-600">vs</span>
+                                <span className="text-slate-400">{row.pro}</span>
+                              </span>
+                            </div>
+                            <div className="space-y-1">
+                              <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${row.youPct}%`,
+                                    backgroundColor: data.proComparison.primary.accentColor,
+                                  }}
+                                />
+                              </div>
+                              <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+                                <div
+                                  className="h-full rounded-full bg-slate-500"
+                                  style={{ width: `${row.proPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Right: Why You Match & Shared Maps */}
+                    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/8 bg-[#0B0C0F] p-5">
+                      <div className="space-y-3">
+                        <div className="font-mono-num text-xs uppercase tracking-wider text-slate-400">
+                          Why You Play Alike
+                        </div>
+                        {data.proComparison.primary.whyYouMatch.map((reason, idx) => (
+                          <div
+                            key={idx}
+                            className="border-l-2 bg-white/[0.03] px-4 py-3 text-sm text-slate-200"
+                            style={{ borderColor: data.proComparison.primary.accentColor }}
+                          >
+                            {reason}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <div className="mb-2 font-mono-num text-[11px] uppercase tracking-wider text-slate-400">
+                          {data.proComparison.primary.name}&apos;s Signature Maps
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {data.proComparison.primary.signatureMaps.map((m) => {
+                            const isYours =
+                              data.maps.bestMap?.map === m || data.maps.mostPlayed?.map === m;
+                            return (
+                              <span
+                                key={m}
+                                className={`rounded-lg border px-2.5 py-1 font-mono-num text-xs ${
+                                  isYours
+                                    ? 'border-[#B8FF3B]/40 bg-[#B8FF3B]/15 font-semibold text-[#B8FF3B]'
+                                    : 'border-white/10 bg-[#13161F] text-slate-300'
+                                }`}
+                              >
+                                {m}
+                                {isYours ? ' ★' : ''}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Runner-ups */}
+                  {data.proComparison.runnersUp.length > 0 && (
+                    <div className="mt-6">
+                      <div className="mb-3 font-mono-num text-xs uppercase tracking-wider text-slate-400">
+                        Also Similar To
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {data.proComparison.runnersUp.map((alt, idx) => (
+                          <div
+                            key={alt.id}
+                            className="flex items-center justify-between rounded-2xl border border-white/8 bg-[#0B0C0F] px-5 py-4"
+                          >
+                            <div>
+                              <div className="font-mono-num text-[10px] uppercase tracking-wider text-slate-500">
+                                #{idx + 2} Match • {alt.role}
+                              </div>
+                              <div className="mt-0.5 font-display text-2xl font-extrabold uppercase text-white">
+                                {alt.name}{' '}
+                                <span className="font-mono-num text-xs font-normal text-slate-400">
+                                  ({alt.team})
+                                </span>
+                              </div>
+                            </div>
+                            <span className="rounded-lg border border-white/12 bg-white/5 px-3 py-1 font-mono-num text-sm font-bold text-slate-200">
+                              {alt.matchPercent}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* SLIDE 8: SHAREABLE CARD STUDIO + FULL RECAP */}
+            {slide === 8 && (
               <div className="space-y-8">
                 <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
                   {/* Controls */}
                   <div className="space-y-6 rounded-3xl border border-white/10 bg-[#13161F] p-6 lg:col-span-5">
                     <div>
                       <div className="font-mono-num text-xs uppercase tracking-widest text-[#FF5500]">
-                        Chapter 08 // Card Studio
+                        Chapter 09 // Card Studio
                       </div>
                       <h2 className="mt-1 font-display text-4xl font-extrabold uppercase text-white">
                         Export Your Wrapped
@@ -1431,7 +1620,7 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
           </motion.div>
         </AnimatePresence>
 
-        {/* Bottom Prev / Next Controls (Slides 0..6) */}
+        {/* Bottom Prev / Next Controls (Slides 0..7) */}
         {!isSummarySlide && (
           <div className="mt-8 flex items-center justify-between gap-4">
             <button
@@ -1452,7 +1641,7 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
               onClick={goNext}
               className="inline-flex items-center gap-2 rounded-xl bg-[#FF5500] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#e24b00]"
             >
-              {slide === 6 ? 'Open Card Studio' : 'Next Slide'} <ArrowRight className="h-4 w-4" />
+              {slide === LAST_SLIDE - 1 ? 'Open Card Studio' : 'Next Slide'} <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         )}
