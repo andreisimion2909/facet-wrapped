@@ -1,6 +1,12 @@
-import { computeWrappedAnalytics, normalizeTimestampMs, safeNum } from './analytics';
-import { normalizeMapName } from './maps';
+import {
+  computeWrappedAnalytics,
+  normalizeTimestampMs,
+  safeNum,
+  type LifetimeAggregate,
+} from './analytics';
+import { getMapMeta, normalizeMapName } from './maps';
 import type {
+  MapSummary,
   NormalizedMatch,
   PlayerProfile,
   RivalRecord,
@@ -10,6 +16,7 @@ import type {
 } from '@/types/wrapped';
 
 const FACEIT_BASE_URL = 'https://open.faceit.com/data/v4';
+const FETCH_TIMEOUT_MS = 10000;
 
 export type FaceitErrorCode =
   | 'MISSING_API_KEY'
@@ -46,8 +53,16 @@ interface FaceitPlayerResponse {
   };
 }
 
+interface FaceitStatSegment {
+  type?: string;
+  mode?: string;
+  label?: string;
+  stats?: Record<string, unknown>;
+}
+
 interface FaceitLifetimeStatsResponse {
   lifetime?: Record<string, unknown>;
+  segments?: FaceitStatSegment[];
 }
 
 interface FaceitMatchStatsResponse {
@@ -82,6 +97,7 @@ async function faceitGet<T>(path: string, apiKey: string, allow404 = false): Pro
       Accept: 'application/json',
     },
     cache: 'no-store',
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 
   if (res.status === 404 && allow404) {
@@ -139,15 +155,18 @@ function normalizeFaceitMatch(raw: Record<string, unknown>, idx: number): Normal
   const won = resultVal === '1' || resultVal.toLowerCase() === 'true';
   const finishedAt = normalizeTimestampMs(
     (raw['Match Finished At'] as number | string | undefined) ??
-      (raw['Updated At'] as number | string | undefined) ??
-      (raw['Created At'] as number | string | undefined)
+    (raw['Updated At'] as number | string | undefined) ??
+    (raw['Created At'] as number | string | undefined)
   );
 
   return {
     matchId: String(raw['Match Id'] ?? `faceit-match-${idx}`),
     map: normalizeMapName(String(raw['Map'] ?? 'Unknown')),
     won,
-    score: String(raw['Score'] ?? (won ? '13 / 9' : '9 / 13')).replace('/', ' / ').replace(/\s+/g, ' ').trim(),
+    score: String(raw['Score'] ?? (won ? '13 / 9' : '9 / 13'))
+      .replace('/', ' / ')
+      .replace(/\s+/g, ' ')
+      .trim(),
     rounds,
     kills,
     deaths,
@@ -163,6 +182,322 @@ function normalizeFaceitMatch(raw: Record<string, unknown>, idx: number): Normal
     pentaKills,
     finishedAt,
   };
+}
+
+function buildLifetimeAggregate(
+  statsPayload: FaceitLifetimeStatsResponse | null
+): LifetimeAggregate | undefined {
+  if (!statsPayload) return undefined;
+
+  const lt = statsPayload.lifetime ?? {};
+  const rawSegments = statsPayload.segments ?? [];
+  const allMapSegments = rawSegments.filter(
+    (s) => s.type?.toLowerCase() === 'map' && s.label && s.stats
+  );
+  const fiveVFiveSegments = allMapSegments.filter(
+    (s) => s.mode?.toLowerCase() === '5v5'
+  );
+  const chosenSegments = fiveVFiveSegments.length > 0 ? fiveVFiveSegments : allMapSegments;
+
+  const mapAgg = new Map<
+    string,
+    {
+      matches: number;
+      wins: number;
+      kills: number;
+      deaths: number;
+      assists: number;
+      rounds: number;
+      headshots: number;
+      mvps: number;
+      tripleKills: number;
+      quadroKills: number;
+      pentaKills: number;
+      adrWeightedSum: number;
+      adrMatches: number;
+      hsWeightedSum: number;
+      hsMatches: number;
+      kdWeightedSum: number;
+      kdMatches: number;
+    }
+  >();
+
+  let segMatches = 0;
+  let segWins = 0;
+  let segKills = 0;
+  let segDeaths = 0;
+  let segAssists = 0;
+  let segRounds = 0;
+  let segHeadshots = 0;
+  let segMvps = 0;
+  let segTriple = 0;
+  let segQuadro = 0;
+  let segPenta = 0;
+  let segAdrWeighted = 0;
+  let segAdrMatches = 0;
+
+  for (const seg of chosenSegments) {
+    const st = seg.stats ?? {};
+    const mapName = normalizeMapName(seg.label);
+    const matches = safeNum(st['Matches'] as string);
+    if (matches <= 0) continue;
+
+    const wins = safeNum(st['Wins'] as string);
+    const kills = safeNum(st['Kills'] as string);
+    const deaths = safeNum(st['Deaths'] as string);
+    const assists = safeNum(st['Assists'] as string);
+    const rounds = safeNum(st['Rounds'] as string);
+    const headshots = safeNum(st['Headshots'] as string);
+    const mvps = safeNum(st['MVPs'] as string);
+    const triple = safeNum(st['Triple Kills'] as string);
+    const quadro = safeNum(st['Quadro Kills'] as string);
+    const penta = safeNum(st['Penta Kills'] as string);
+    const adr = safeNum(st['ADR'] as string);
+    const hsPct = safeNum(
+      (st['Average Headshots %'] ?? st['Headshots %'] ?? st['Total Headshots %']) as string
+    );
+    const avgKd = safeNum(
+      (st['Average K/D Ratio'] ?? st['K/D Ratio']) as string
+    );
+
+    segMatches += matches;
+    segWins += wins;
+    segKills += kills;
+    segDeaths += deaths;
+    segAssists += assists;
+    segRounds += rounds;
+    segHeadshots += headshots;
+    segMvps += mvps;
+    segTriple += triple;
+    segQuadro += quadro;
+    segPenta += penta;
+    if (adr > 0) {
+      segAdrWeighted += adr * matches;
+      segAdrMatches += matches;
+    }
+
+    const cur = mapAgg.get(mapName) ?? {
+      matches: 0,
+      wins: 0,
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      rounds: 0,
+      headshots: 0,
+      mvps: 0,
+      tripleKills: 0,
+      quadroKills: 0,
+      pentaKills: 0,
+      adrWeightedSum: 0,
+      adrMatches: 0,
+      hsWeightedSum: 0,
+      hsMatches: 0,
+      kdWeightedSum: 0,
+      kdMatches: 0,
+    };
+
+    cur.matches += matches;
+    cur.wins += wins;
+    cur.kills += kills;
+    cur.deaths += deaths;
+    cur.assists += assists;
+    cur.rounds += rounds;
+    cur.headshots += headshots;
+    cur.mvps += mvps;
+    cur.tripleKills += triple;
+    cur.quadroKills += quadro;
+    cur.pentaKills += penta;
+    if (adr > 0) {
+      cur.adrWeightedSum += adr * matches;
+      cur.adrMatches += matches;
+    }
+    if (hsPct > 0) {
+      cur.hsWeightedSum += hsPct * matches;
+      cur.hsMatches += matches;
+    }
+    if (avgKd > 0) {
+      cur.kdWeightedSum += avgKd * matches;
+      cur.kdMatches += matches;
+    }
+    mapAgg.set(mapName, cur);
+  }
+
+  const maps: MapSummary[] = Array.from(mapAgg.entries()).map(([mapName, agg]) => {
+    const meta = getMapMeta(mapName);
+    const losses = Math.max(0, agg.matches - agg.wins);
+    const winRate = agg.matches > 0 ? Math.round((agg.wins / agg.matches) * 1000) / 10 : 0;
+    const avgKd =
+      agg.deaths > 0
+        ? Math.round((agg.kills / agg.deaths) * 100) / 100
+        : agg.kdMatches > 0
+          ? Math.round((agg.kdWeightedSum / agg.kdMatches) * 100) / 100
+          : 0;
+    const avgAdr =
+      agg.adrMatches > 0 ? Math.round((agg.adrWeightedSum / agg.adrMatches) * 10) / 10 : 0;
+    const avgHsPercent =
+      agg.kills > 0 && agg.headshots > 0
+        ? Math.round((agg.headshots / agg.kills) * 1000) / 10
+        : agg.hsMatches > 0
+          ? Math.round((agg.hsWeightedSum / agg.hsMatches) * 10) / 10
+          : 0;
+
+    return {
+      map: mapName,
+      matches: agg.matches,
+      wins: agg.wins,
+      losses,
+      winRate,
+      avgKd,
+      avgAdr,
+      avgHsPercent,
+      accentColor: meta.accentColor,
+      callout: meta.callout,
+    };
+  });
+
+  const ltMatches = safeNum(lt['Matches'] as string);
+  const matches = ltMatches > 0 ? ltMatches : segMatches;
+  if (matches <= 0 && maps.length === 0) {
+    return undefined;
+  }
+
+  const ltWins = safeNum(lt['Wins'] as string);
+  const wins = ltWins > 0 ? ltWins : segWins;
+  const winRate = safeNum(lt['Win Rate %'] as string);
+  const kills = safeNum(lt['Kills'] as string) || segKills;
+  const deaths = safeNum(lt['Deaths'] as string) || segDeaths;
+  const assists = safeNum(lt['Assists'] as string) || segAssists;
+  const rounds = safeNum(lt['Rounds'] as string) || segRounds;
+  const headshots = safeNum(lt['Headshots'] as string) || segHeadshots;
+  const mvps = safeNum(lt['MVPs'] as string) || segMvps;
+  const tripleKills = safeNum(lt['Triple Kills'] as string) || segTriple;
+  const quadroKills = safeNum(lt['Quadro Kills'] as string) || segQuadro;
+  const pentaKills = safeNum(lt['Penta Kills'] as string) || segPenta;
+
+  const kd =
+    safeNum((lt['Average K/D Ratio'] ?? lt['K/D Ratio']) as string) ||
+    (deaths > 0 ? Math.round((kills / deaths) * 100) / 100 : 0);
+  const kr =
+    safeNum((lt['Average K/R Ratio'] ?? lt['K/R Ratio']) as string) ||
+    (rounds > 0 ? Math.round((kills / rounds) * 100) / 100 : 0);
+  const adr =
+    safeNum(lt['ADR'] as string) ||
+    (segAdrMatches > 0 ? Math.round((segAdrWeighted / segAdrMatches) * 10) / 10 : 0);
+  const hsPercent =
+    safeNum((lt['Average Headshot %'] ?? lt['Total Headshots %']) as string) ||
+    (kills > 0 && headshots > 0 ? Math.round((headshots / kills) * 1000) / 10 : 0);
+  const longestWinStreak = safeNum(lt['Longest Win Streak'] as string);
+
+  return {
+    matches,
+    wins,
+    winRate,
+    kd,
+    kr,
+    adr,
+    hsPercent,
+    longestWinStreak,
+    kills,
+    deaths,
+    assists,
+    rounds,
+    headshots,
+    mvps,
+    tripleKills,
+    quadroKills,
+    pentaKills,
+    maps,
+  };
+}
+
+async function fetchMatchesForRange(
+  playerId: string,
+  range: TimeRange,
+  apiKey: string
+): Promise<NormalizedMatch[]> {
+  const deduped = new Map<string, NormalizedMatch>();
+
+  const addBatch = (items: Array<{ stats?: Record<string, unknown> }>): number => {
+    let oldestTs = Infinity;
+    items.forEach((item, idx) => {
+      if (!item.stats) return;
+      const norm = normalizeFaceitMatch(item.stats, deduped.size + idx);
+      if (!deduped.has(norm.matchId)) {
+        deduped.set(norm.matchId, norm);
+      }
+      if (norm.finishedAt > 0 && norm.finishedAt < oldestTs) {
+        oldestTs = norm.finishedAt;
+      }
+    });
+    return oldestTs;
+  };
+
+  if (range === '50' || range === '100') {
+    const page = await faceitGet<FaceitMatchStatsResponse>(
+      `/players/${playerId}/games/cs2/stats?offset=0&limit=100`,
+      apiKey,
+      true
+    );
+    addBatch(page?.items ?? []);
+    const sorted = Array.from(deduped.values()).sort((a, b) => b.finishedAt - a.finishedAt);
+    return range === '50' ? sorted.slice(0, 50) : sorted.slice(0, 100);
+  }
+
+  if (range === 'all') {
+    const [page1, page2] = await Promise.all([
+      faceitGet<FaceitMatchStatsResponse>(
+        `/players/${playerId}/games/cs2/stats?offset=0&limit=100`,
+        apiKey,
+        true
+      ),
+      faceitGet<FaceitMatchStatsResponse>(
+        `/players/${playerId}/games/cs2/stats?offset=100&limit=100`,
+        apiKey,
+        true
+      ),
+    ]);
+    addBatch(page1?.items ?? []);
+    addBatch(page2?.items ?? []);
+    return Array.from(deduped.values()).sort((a, b) => b.finishedAt - a.finishedAt);
+  }
+
+  // range === 'year': cursor-paginate past 200 matches using `to` timestamp up to 1,000 matches
+  const currentYear = new Date().getUTCFullYear();
+  const startOfYear = Date.UTC(currentYear, 0, 1);
+  let cursorTo: number | undefined;
+
+  for (let pageIdx = 0; pageIdx < 10; pageIdx += 1) {
+    const qs = new URLSearchParams({
+      offset: '0',
+      limit: '100',
+      from: String(startOfYear),
+      ...(cursorTo ? { to: String(cursorTo) } : {}),
+    });
+
+    const page = await faceitGet<FaceitMatchStatsResponse>(
+      `/players/${playerId}/games/cs2/stats?${qs.toString()}`,
+      apiKey,
+      true
+    );
+
+    const items = page?.items ?? [];
+    if (items.length === 0) break;
+
+    const oldestTs = addBatch(items);
+    if (items.length < 100 || !Number.isFinite(oldestTs) || oldestTs <= startOfYear) {
+      break;
+    }
+
+    const nextCursor = oldestTs - 1;
+    if (cursorTo !== undefined && nextCursor >= cursorTo) {
+      break;
+    }
+    cursorTo = nextCursor;
+  }
+
+  const sorted = Array.from(deduped.values()).sort((a, b) => b.finishedAt - a.finishedAt);
+  const inYear = sorted.filter((m) => m.finishedAt >= startOfYear);
+  return inYear.length > 0 ? inYear : sorted;
 }
 
 function extractSocialFromHistory(
@@ -276,22 +611,9 @@ export async function fetchFaceitWrapped(
     activatedAt: player.activated_at ?? '',
   };
 
-  const fetchSecondPage = range === 'year' || range === 'all';
-
-  const [lifetimeStats, page1, page2, history] = await Promise.all([
+  const [lifetimeStats, normalizedMatches, history] = await Promise.all([
     faceitGet<FaceitLifetimeStatsResponse>(`/players/${player.player_id}/stats/cs2`, apiKey, true),
-    faceitGet<FaceitMatchStatsResponse>(
-      `/players/${player.player_id}/games/cs2/stats?offset=0&limit=100`,
-      apiKey,
-      true
-    ),
-    fetchSecondPage
-      ? faceitGet<FaceitMatchStatsResponse>(
-          `/players/${player.player_id}/games/cs2/stats?offset=100&limit=100`,
-          apiKey,
-          true
-        )
-      : Promise.resolve(null),
+    fetchMatchesForRange(player.player_id, range, apiKey),
     faceitGet<FaceitHistoryResponse>(
       `/players/${player.player_id}/history?game=cs2&offset=0&limit=50`,
       apiKey,
@@ -299,34 +621,9 @@ export async function fetchFaceitWrapped(
     ),
   ]);
 
-  const rawItems = [...(page1?.items ?? []), ...(page2?.items ?? [])];
-  const deduped = new Map<string, NormalizedMatch>();
-
-  rawItems.forEach((item, idx) => {
-    if (!item.stats) return;
-    const norm = normalizeFaceitMatch(item.stats, idx);
-    if (!deduped.has(norm.matchId)) {
-      deduped.set(norm.matchId, norm);
-    }
-  });
-
-  let normalizedMatches = Array.from(deduped.values()).sort((a, b) => b.finishedAt - a.finishedAt);
-
-  if (range === '50') {
-    normalizedMatches = normalizedMatches.slice(0, 50);
-  } else if (range === '100') {
-    normalizedMatches = normalizedMatches.slice(0, 100);
-  } else if (range === 'year') {
-    const currentYear = new Date().getUTCFullYear();
-    const startOfYear = Date.UTC(currentYear, 0, 1);
-    const inYear = normalizedMatches.filter((m) => m.finishedAt >= startOfYear);
-    if (inYear.length > 0) {
-      normalizedMatches = inYear;
-    }
-  }
-
   const { teammates, rivals } = extractSocialFromHistory(player.player_id, history);
   const lt = lifetimeStats?.lifetime ?? {};
+  const lifetimeAggregate = range === 'all' ? buildLifetimeAggregate(lifetimeStats) : undefined;
 
   return computeWrappedAnalytics({
     source: 'live',
@@ -343,6 +640,6 @@ export async function fetchFaceitWrapped(
       hsPercent: safeNum(lt['Average Headshot %'] as string),
       longestWinStreak: safeNum(lt['Longest Win Streak'] as string),
     },
+    lifetimeAggregate,
   });
 }
-

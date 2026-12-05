@@ -12,9 +12,9 @@ export async function GET(req: NextRequest) {
   const range: TimeRange = VALID_RANGES.has(rawRange) ? rawRange : '100';
   const forceDemo = searchParams.get('demo') === '1';
 
-  if (!nickname) {
+  if (!nickname || nickname.length > 32) {
     return NextResponse.json(
-      { error: { code: 'INVALID_REQUEST', message: 'Please enter a FACEIT nickname.' } },
+      { error: { code: 'INVALID_REQUEST', message: 'Please enter a valid FACEIT nickname (1–32 characters).' } },
       { status: 400 }
     );
   }
@@ -24,9 +24,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(data);
   }
 
-  const headerKey = req.headers.get('x-faceit-api-key')?.trim() ?? '';
   const serverKey = process.env.FACEIT_API_KEY?.trim() ?? '';
-  const apiKey = headerKey || serverKey;
+  const headerKey = req.headers.get('x-faceit-api-key')?.trim() ?? '';
+  const apiKey = serverKey || headerKey;
+  const usingServerKey = Boolean(serverKey);
 
   if (!apiKey) {
     return NextResponse.json(
@@ -43,7 +44,11 @@ export async function GET(req: NextRequest) {
 
   try {
     const data = await fetchFaceitWrapped(nickname, range, apiKey);
-    return NextResponse.json(data);
+    const headers: Record<string, string> = {};
+    if (usingServerKey) {
+      headers['Cache-Control'] = 'public, s-maxage=300, stale-while-revalidate=600';
+    }
+    return NextResponse.json(data, { headers });
   } catch (err) {
     if (err instanceof FaceitApiError) {
       return NextResponse.json(

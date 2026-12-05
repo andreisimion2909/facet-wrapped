@@ -166,13 +166,21 @@ function WrappedPlayerContent({ decodedNickname }: { decodedNickname: string }) 
   return <WrappedStory data={data} initialSlide={initialSlide} />;
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export default function WrappedPlayerPage({
   params,
 }: {
   params: Promise<{ nickname: string }>;
 }) {
   const { nickname } = use(params);
-  const decodedNickname = decodeURIComponent(nickname);
+  const decodedNickname = safeDecode(nickname);
 
   return (
     <Suspense fallback={<LoadingSkeleton nickname={decodedNickname} />}>

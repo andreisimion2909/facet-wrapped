@@ -13,6 +13,27 @@ import type {
   WrappedOverview,
 } from '@/types/wrapped';
 
+export interface LifetimeAggregate {
+  matches: number;
+  wins: number;
+  winRate: number;
+  kd: number;
+  kr: number;
+  adr: number;
+  hsPercent: number;
+  longestWinStreak: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  rounds: number;
+  headshots: number;
+  mvps: number;
+  tripleKills: number;
+  quadroKills: number;
+  pentaKills: number;
+  maps: MapSummary[];
+}
+
 export interface AnalyticsInput {
   source: 'live' | 'demo';
   range: TimeRange;
@@ -28,6 +49,7 @@ export interface AnalyticsInput {
     hsPercent?: number;
     longestWinStreak?: number;
   };
+  lifetimeAggregate?: LifetimeAggregate;
 }
 
 /**
@@ -246,13 +268,43 @@ function computeMaps(matches: NormalizedMatch[]): WrappedData['maps'] {
   const byWorst = [...pool].sort(
     (a, b) => a.winRate - b.winRate || a.avgKd - b.avgKd || b.matches - a.matches
   );
-  const worstMap =
-    byWorst.length > 1 || (byWorst[0] && bestMap && byWorst[0].map !== bestMap.map)
-      ? byWorst[0]
-      : null;
+  const worstMap = byWorst.find((m) => m.map !== bestMap?.map) ?? null;
 
   return {
     list,
+    mostPlayed,
+    bestMap,
+    worstMap,
+  };
+}
+
+function summarizeMapList(list: MapSummary[]): WrappedData['maps'] {
+  if (list.length === 0) {
+    return {
+      list: [],
+      mostPlayed: null,
+      bestMap: null,
+      worstMap: null,
+    };
+  }
+
+  const sorted = [...list].sort((a, b) => b.matches - a.matches || b.winRate - a.winRate);
+  const mostPlayed = sorted[0] ?? null;
+  const eligible = sorted.filter((m) => m.matches >= 3);
+  const pool = eligible.length > 0 ? eligible : sorted;
+
+  const byBest = [...pool].sort(
+    (a, b) => b.winRate - a.winRate || b.avgKd - a.avgKd || b.matches - a.matches
+  );
+  const bestMap = byBest[0] ?? null;
+
+  const byWorst = [...pool].sort(
+    (a, b) => a.winRate - b.winRate || a.avgKd - a.avgKd || b.matches - a.matches
+  );
+  const worstMap = byWorst.find((m) => m.map !== bestMap?.map) ?? null;
+
+  return {
+    list: sorted,
     mostPlayed,
     bestMap,
     worstMap,
@@ -626,9 +678,67 @@ function classifyArchetype(
 export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
   const sortedMatches = [...input.matches].sort((a, b) => b.finishedAt - a.finishedAt);
 
-  const overview = computeOverview(sortedMatches, input.lifetimeFallback);
-  const maps = computeMaps(sortedMatches);
-  const streaks = computeStreaks(sortedMatches, input.lifetimeFallback?.longestWinStreak);
+  const sampledOverview = computeOverview(sortedMatches, input.lifetimeFallback);
+  const ltAgg = input.lifetimeAggregate;
+  const useCareerTotals =
+    input.range === 'all' && Boolean(ltAgg && ltAgg.matches > sortedMatches.length);
+
+  let overview = sampledOverview;
+  if (useCareerTotals && ltAgg) {
+    const matches = ltAgg.matches;
+    const wins = Math.min(matches, Math.max(0, ltAgg.wins));
+    const losses = Math.max(0, matches - wins);
+    const winRate =
+      ltAgg.winRate > 0
+        ? roundTo(ltAgg.winRate, 1)
+        : matches > 0
+          ? roundTo((wins / matches) * 100, 1)
+          : 0;
+    const rounds = ltAgg.rounds > 0 ? ltAgg.rounds : matches * 22;
+    const estimatedHours =
+      ltAgg.rounds > 0 ? roundTo((ltAgg.rounds * 1.75) / 60, 1) : roundTo((matches * 38) / 60, 1);
+    const adr = ltAgg.adr > 0 ? roundTo(ltAgg.adr, 1) : sampledOverview.adr;
+    const hasAdrData = adr > 0;
+
+    overview = {
+      matches,
+      wins,
+      losses,
+      winRate,
+      rounds,
+      estimatedHours,
+      kills: ltAgg.kills,
+      deaths: ltAgg.deaths,
+      assists: ltAgg.assists,
+      kd: ltAgg.kd > 0 ? roundTo(ltAgg.kd, 2) : sampledOverview.kd,
+      kr:
+        ltAgg.kr > 0
+          ? roundTo(ltAgg.kr, 2)
+          : rounds > 0 && ltAgg.kills > 0
+            ? roundTo(ltAgg.kills / rounds, 2)
+            : sampledOverview.kr,
+      adr,
+      headshots: ltAgg.headshots,
+      hsPercent: ltAgg.hsPercent > 0 ? roundTo(ltAgg.hsPercent, 1) : sampledOverview.hsPercent,
+      mvps: ltAgg.mvps,
+      tripleKills: ltAgg.tripleKills,
+      quadroKills: ltAgg.quadroKills,
+      pentaKills: ltAgg.pentaKills,
+      hasAdrData,
+    };
+  }
+
+  const maps =
+    useCareerTotals && ltAgg && ltAgg.maps.length > 0
+      ? summarizeMapList(ltAgg.maps)
+      : computeMaps(sortedMatches);
+
+  const longestWinHint =
+    useCareerTotals && ltAgg
+      ? Math.max(ltAgg.longestWinStreak, input.lifetimeFallback?.longestWinStreak ?? 0)
+      : input.lifetimeFallback?.longestWinStreak;
+
+  const streaks = computeStreaks(sortedMatches, longestWinHint);
   const bestMatch = computeBestMatch(sortedMatches);
   const timeOfDay = computeTimeOfDay(sortedMatches);
   const social = computeSocial(input.teammates, input.rivals);

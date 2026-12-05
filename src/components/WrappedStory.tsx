@@ -610,6 +610,11 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
                 </h2>
                 <p className="mt-2 text-slate-300">
                   Win rate grouped by UTC match completion hour. Know your peak queue window.
+                  {data.range === 'all' && data.overview.matches > 200 && (
+                    <span className="ml-1.5 font-mono-num text-xs text-slate-400">
+                      (Based on latest 200 sampled matches)
+                    </span>
+                  )}
                 </p>
 
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">

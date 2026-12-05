@@ -19,7 +19,7 @@ import type { TimeRange } from '@/types/wrapped';
 const RANGES: Array<{ value: TimeRange; label: string }> = [
   { value: '50', label: '50 Games' },
   { value: '100', label: '100 Games' },
-  { value: 'year', label: '2026' },
+  { value: 'year', label: String(new Date().getUTCFullYear()) },
   { value: 'all', label: 'All-Time' },
 ];
 
@@ -27,7 +27,7 @@ export default function HomePage() {
   const router = useRouter();
   const [nickname, setNickname] = useState('');
   const [range, setRange] = useState<TimeRange>('100');
-  const [hasServerKey, setHasServerKey] = useState(false);
+  const [hasServerKey, setHasServerKey] = useState<boolean | null>(null);
   const [hasSessionKey, setHasSessionKey] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -74,12 +74,12 @@ export default function HomePage() {
             </span>
           </div>
 
-          {hasServerKey ? (
+          {hasServerKey === true ? (
             <div className="inline-flex items-center gap-2 rounded-xl border border-[#B8FF3B]/30 bg-[#B8FF3B]/10 px-3.5 py-2 font-mono-num text-xs font-semibold text-[#B8FF3B]">
               <span className="h-2 w-2 rounded-full bg-[#B8FF3B]" />
               <span>Live CS2 Stats</span>
             </div>
-          ) : (
+          ) : hasServerKey === false ? (
             <button
               type="button"
               onClick={() => setModalOpen(true)}
@@ -93,6 +93,8 @@ export default function HomePage() {
               <KeyRound className="h-3.5 w-3.5 text-[#FF5500]" />
               <span>{hasSessionKey ? 'Session Key Active' : 'Add API Key'}</span>
             </button>
+          ) : (
+            <div className="h-8 w-28 animate-pulse rounded-xl bg-white/5" aria-hidden="true" />
           )}
         </div>
       </header>

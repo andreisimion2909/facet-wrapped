@@ -113,3 +113,76 @@ test('demo data generator creates deterministic profiles with distinct archetype
   assert.equal(mirage.archetype.title, 'MIRAGE MERCHANT');
   assert.equal(midnight.archetype.id, 'midnight-gambler');
 });
+
+test('all-time range uses full career lifetimeAggregate totals and avoids worstMap === bestMap tie', () => {
+  const sampled = Array.from({ length: 10 }, (_, idx) =>
+    makeMatch({
+      matchId: `m-${idx}`,
+      map: idx % 2 === 0 ? 'Mirage' : 'Inferno',
+      won: idx % 2 === 0,
+      kd: 1.0,
+      finishedAt: Date.UTC(2026, 10, 1 + idx, 20, 0, 0),
+    })
+  );
+
+  const result = computeWrappedAnalytics({
+    source: 'live',
+    range: 'all',
+    profile: BASE_PROFILE,
+    matches: sampled,
+    lifetimeAggregate: {
+      matches: 1079,
+      wins: 507,
+      winRate: 47,
+      kd: 1.04,
+      kr: 0.71,
+      adr: 78.4,
+      hsPercent: 48.5,
+      longestWinStreak: 9,
+      kills: 19200,
+      deaths: 18460,
+      assists: 4100,
+      rounds: 24800,
+      headshots: 9312,
+      mvps: 2150,
+      tripleKills: 410,
+      quadroKills: 82,
+      pentaKills: 14,
+      maps: [
+        {
+          map: 'Mirage',
+          matches: 600,
+          wins: 300,
+          losses: 300,
+          winRate: 50,
+          avgKd: 1.05,
+          avgAdr: 80,
+          avgHsPercent: 49,
+          accentColor: '#FF8A33',
+          callout: 'Mid Window & Connector',
+        },
+        {
+          map: 'Inferno',
+          matches: 479,
+          wins: 239,
+          losses: 240,
+          winRate: 50,
+          avgKd: 1.05,
+          avgAdr: 77,
+          avgHsPercent: 48,
+          accentColor: '#FF5500',
+          callout: 'Banana Control',
+        },
+      ],
+    },
+  });
+
+  assert.equal(result.overview.matches, 1079);
+  assert.equal(result.overview.wins, 507);
+  assert.equal(result.overview.losses, 572);
+  assert.equal(result.overview.winRate, 47);
+  assert.equal(result.streaks.longestWin, 9);
+  assert.equal(result.maps.list.length, 2);
+  assert.equal(result.maps.mostPlayed?.matches, 600);
+  assert.notEqual(result.maps.worstMap?.map, result.maps.bestMap?.map);
+});
