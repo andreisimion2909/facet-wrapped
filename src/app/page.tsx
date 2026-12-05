@@ -12,6 +12,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { ApiKeyModal, FACEIT_KEY_STORAGE } from '@/components/ApiKeyModal';
+import { Footer } from '@/components/Footer';
 import { LevelBadge } from '@/components/LevelBadge';
 import { DEMO_PROFILE_SUMMARIES } from '@/lib/demo-data';
 import type { TimeRange } from '@/types/wrapped';
@@ -256,6 +257,8 @@ export default function HomePage() {
           ))}
         </section>
       </main>
+
+      <Footer />
 
       {!hasServerKey && (
         <ApiKeyModal

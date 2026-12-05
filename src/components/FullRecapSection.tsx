@@ -2,6 +2,7 @@
 
 import type { WrappedData } from '@/types/wrapped';
 import { Crown, Flame, MapPin, ShieldAlert } from 'lucide-react';
+import { Footer } from './Footer';
 
 interface FullRecapSectionProps {
   data: WrappedData;
@@ -164,6 +165,8 @@ export function FullRecapSection({ data }: FullRecapSectionProps) {
           </div>
         )}
       </div>
+
+      <Footer />
     </section>
   );
 }
