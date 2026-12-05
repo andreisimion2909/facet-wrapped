@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeWrappedAnalytics, normalizeTimestampMs, safeNum } from '../analytics';
 import { getDemoWrappedData, isDemoNickname } from '../demo-data';
-import { buildLifetimeAggregate } from '../faceit-api';
+import { buildLifetimeAggregate, mergeLifetimeAggregates } from '../faceit-api';
 import { normalizeMapName } from '../maps';
 import type { NormalizedMatch, PlayerProfile } from '@/types/wrapped';
 
@@ -266,4 +266,71 @@ test('buildLifetimeAggregate ignores cumulative Total Headshots % sum and scales
   });
   assert.equal(wrapped.maps.bestMap?.map, 'Mirage');
   assert.equal(wrapped.overview.hsPercent, 42);
+});
+
+test('safeNum strips commas, normalizeTimestampMs parses ISO strings, and mergeLifetimeAggregates combines CS2 + CS:GO', () => {
+  assert.equal(safeNum('1,234'), 1234);
+  assert.equal(safeNum('45.6 %'), 45.6);
+  assert.equal(normalizeTimestampMs('2026-06-01T12:00:00Z'), Date.UTC(2026, 5, 1, 12, 0, 0));
+
+  const cs2 = buildLifetimeAggregate({
+    lifetime: {
+      Matches: '180',
+      Wins: '95',
+      'Average Headshots %': '51',
+      'Average K/D Ratio': '1.18',
+      ADR: '88.5',
+      'Longest Win Streak': '6',
+    },
+    segments: [
+      {
+        type: 'Map',
+        mode: '5v5',
+        label: 'de_mirage',
+        stats: {
+          Matches: '80',
+          Wins: '44',
+          Kills: '1500',
+          Deaths: '1250',
+          ADR: '90.2',
+          'Average Headshots %': '52',
+        },
+      },
+    ],
+  });
+
+  const csgo = buildLifetimeAggregate({
+    lifetime: {
+      Matches: '276',
+      Wins: '142',
+      'Average Headshots %': '46',
+      'Average K/D Ratio': '1.08',
+      'Longest Win Streak': '9',
+    },
+    segments: [
+      {
+        type: 'Map',
+        mode: '5v5',
+        label: 'de_mirage',
+        stats: {
+          Matches: '120',
+          Wins: '66',
+          Kills: '2100',
+          Deaths: '1950',
+          'Average Headshots %': '48',
+        },
+      },
+    ],
+  });
+
+  const merged = mergeLifetimeAggregates(cs2, csgo);
+  assert.ok(merged);
+  assert.equal(merged.matches, 456);
+  assert.equal(merged.wins, 237);
+  assert.equal(merged.adr, 88.5);
+  assert.equal(merged.longestWinStreak, 9);
+  assert.equal(merged.maps.length, 1);
+  assert.equal(merged.maps[0].map, 'Mirage');
+  assert.equal(merged.maps[0].matches, 200);
+  assert.equal(merged.maps[0].avgAdr, 90.2);
 });

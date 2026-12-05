@@ -263,8 +263,17 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
                 <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#FF5500]/15 blur-3xl" />
                 <div className="relative flex flex-col justify-between gap-8 md:flex-row md:items-center">
                   <div className="space-y-4">
-                    <div className="inline-flex items-center gap-2 rounded-full border border-[#FF5500]/30 bg-[#FF5500]/10 px-3 py-1 font-mono-num text-xs font-semibold text-[#FF5500]">
-                      <Sparkles className="h-3.5 w-3.5" /> CHAPTER 01 // SERVER LOG
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex items-center gap-2 rounded-full border border-[#FF5500]/30 bg-[#FF5500]/10 px-3 py-1 font-mono-num text-xs font-semibold text-[#FF5500]">
+                        <Sparkles className="h-3.5 w-3.5" /> CHAPTER 01 // SERVER LOG
+                      </div>
+                      <span className="rounded-full border border-white/12 bg-white/5 px-2.5 py-1 font-mono-num text-[11px] font-semibold text-slate-300">
+                        {data.range === 'all'
+                          ? 'ALL-TIME'
+                          : data.range === 'year'
+                            ? String(new Date().getUTCFullYear())
+                            : `LAST ${data.range}`}
+                      </span>
                     </div>
                     <div className="flex items-center gap-4">
                       {avatarSrc ? (

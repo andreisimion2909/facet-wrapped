@@ -56,11 +56,20 @@ export interface AnalyticsInput {
  * Converts a Unix timestamp in seconds or milliseconds to milliseconds.
  */
 export function normalizeTimestampMs(ts: number | string | undefined | null): number {
-  const num = typeof ts === 'string' ? Number(ts) : ts;
-  if (!num || !Number.isFinite(num) || num <= 0) {
+  if (typeof ts === 'string') {
+    const trimmed = ts.trim();
+    if (!trimmed) return 0;
+    const asNum = Number(trimmed);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return asNum < 1e12 ? Math.round(asNum * 1000) : Math.round(asNum);
+    }
+    const parsedDate = Date.parse(trimmed);
+    return Number.isFinite(parsedDate) && parsedDate > 0 ? Math.round(parsedDate) : 0;
+  }
+  if (!ts || !Number.isFinite(ts) || ts <= 0) {
     return 0;
   }
-  return num < 1e12 ? Math.round(num * 1000) : Math.round(num);
+  return ts < 1e12 ? Math.round(ts * 1000) : Math.round(ts);
 }
 
 /**
@@ -71,7 +80,7 @@ export function safeNum(value: number | string | undefined | null, fallback = 0)
     return Number.isFinite(value) ? value : fallback;
   }
   if (typeof value === 'string') {
-    const cleaned = value.replace('%', '').trim();
+    const cleaned = value.replace(/[,%\s]/g, '').trim();
     const parsed = Number.parseFloat(cleaned);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
@@ -669,7 +678,7 @@ export function computeWrappedAnalytics(input: AnalyticsInput): WrappedData {
   const sampledOverview = computeOverview(sortedMatches, input.lifetimeFallback);
   const ltAgg = input.lifetimeAggregate;
   const useCareerTotals =
-    input.range === 'all' && Boolean(ltAgg && ltAgg.matches > sortedMatches.length);
+    input.range === 'all' && Boolean(ltAgg && ltAgg.matches > 0);
 
   let overview = sampledOverview;
   if (useCareerTotals && ltAgg) {
