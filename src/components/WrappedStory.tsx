@@ -190,6 +190,11 @@ export function WrappedStory({ data, initialSlide = 0 }: WrappedStoryProps) {
                 <ArrowLeft className="h-3.5 w-3.5" /> Search
               </Link>
               <div className="flex items-center gap-2">
+                <img
+                  src="/logo.png"
+                  alt="FACEIT Wrapped"
+                  className="hidden h-6 w-6 rounded-md border border-white/10 object-cover sm:block"
+                />
                 <span className="font-display text-lg font-extrabold uppercase tracking-wide text-white">
                   {data.profile.nickname}
                 </span>

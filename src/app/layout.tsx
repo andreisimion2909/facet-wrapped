@@ -5,27 +5,40 @@ const siteUrl =
   process.env.NEXT_PUBLIC_SITE_URL ||
   (process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : 'http://localhost:3000');
+    : 'https://facet-wrapped.vercel.app');
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: 'FACEIT Wrapped — CS2 Season Recap & Playstyle Card',
   description:
-    'Turn your FACEIT CS2 match history into an interactive Spotify Wrapped-style story, playstyle archetype, and downloadable PNG summary card.',
+    'Turn your FACEIT CS2 match history into an interactive Spotify Wrapped-style story, playstyle archetype, pro comparison, and downloadable PNG summary card.',
+  icons: {
+    icon: '/logo.png',
+    apple: '/apple-touch-icon.png',
+  },
   openGraph: {
+    url: siteUrl,
     title: 'FACEIT Wrapped — CS2 Season Recap & Playstyle Card',
     description:
-      'Turn your FACEIT CS2 match history into an interactive 8-chapter story, playstyle archetype, and downloadable PNG flex card.',
+      'Turn your FACEIT CS2 match history into an interactive 9-chapter story, playstyle archetype, pro twin, and downloadable PNG flex card.',
     type: 'website',
     siteName: 'FACEIT Wrapped',
-    images: ['/opengraph-image'],
+    images: [
+      {
+        url: '/og-preview.png',
+        width: 1200,
+        height: 630,
+        type: 'image/png',
+        alt: 'FACEIT Wrapped — CS2 Season Recap & Playstyle Card',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'FACEIT Wrapped — CS2 Season Recap & Playstyle Card',
     description:
-      'Turn your FACEIT CS2 match history into an interactive 8-chapter story, playstyle archetype, and downloadable PNG flex card.',
-    images: ['/opengraph-image'],
+      'Turn your FACEIT CS2 match history into an interactive 9-chapter story, playstyle archetype, pro twin, and downloadable PNG flex card.',
+    images: ['/og-preview.png'],
   },
 };
 

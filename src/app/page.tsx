@@ -66,7 +66,11 @@ export default function HomePage() {
       <header className="border-b border-white/10 bg-[#0B0C0F]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="h-6 w-2 rounded-xs bg-[#FF5500]" />
+            <img
+              src="/logo.png"
+              alt="FACEIT Wrapped logo"
+              className="h-8 w-8 rounded-lg border border-white/10 object-cover"
+            />
             <span className="font-display text-2xl font-extrabold uppercase tracking-wider text-white">
               FACEIT WRAPPED
             </span>

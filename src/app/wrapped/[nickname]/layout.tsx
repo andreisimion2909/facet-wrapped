@@ -26,13 +26,21 @@ export async function generateMetadata({
       description,
       type: 'website',
       siteName: 'FACEIT Wrapped',
-      images: ['/opengraph-image'],
+      images: [
+        {
+          url: '/og-preview.png',
+          width: 1200,
+          height: 630,
+          type: 'image/png',
+          alt: title,
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: ['/opengraph-image'],
+      images: ['/og-preview.png'],
     },
   };
 }
