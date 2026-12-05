@@ -516,15 +516,19 @@ function classifyArchetype(
   social: WrappedData['social'],
   traits: ArchetypeTraits
 ): ArchetypeResult {
+  const safeMatches = Math.max(1, overview.matches);
   const topMap = maps.mostPlayed;
-  const topMapShare =
-    topMap && overview.matches > 0 ? topMap.matches / overview.matches : 0;
+  const topMapShare = topMap ? topMap.matches / safeMatches : 0;
+  const activeMaps = maps.list.filter((m) => m.matches >= 3).length;
+
   const lateNight = timeOfDay.buckets.find((b) => b.id === 'latenight');
-  const lateNightShare =
-    lateNight && overview.matches > 0 ? lateNight.matches / overview.matches : 0;
+  const lateNightShare = lateNight ? lateNight.matches / safeMatches : 0;
 
   const multiKills = overview.tripleKills + overview.quadroKills + overview.pentaKills;
-  const multiKillRate = overview.matches > 0 ? multiKills / overview.matches : 0;
+  const multiKillRate = multiKills / safeMatches;
+  const bigMultiRate = (overview.quadroKills * 2 + overview.pentaKills * 5) / safeMatches;
+  const mvpRate = overview.mvps / safeMatches;
+  const assistRate = overview.assists / safeMatches;
 
   const highlights: string[] = [];
 
@@ -554,13 +558,16 @@ function classifyArchetype(
     );
   } else {
     highlights.push(
-      `Pure solo-queue grit: ${overview.mvps} MVPs and ${overview.kills.toLocaleString()} frags earned on your own terms.`
+      `Pure solo-queue grit: ${overview.mvps.toLocaleString()} MVPs and ${overview.kills.toLocaleString()} frags earned on your own terms.`
     );
   }
 
-  // Deterministic priority rules
-  if (overview.kd >= 1.28 && overview.winRate >= 56 && profile.skillLevel >= 9) {
-    return {
+  interface ScoredArchetype extends Omit<ArchetypeResult, 'traits' | 'highlights'> {
+    score: number;
+  }
+
+  const candidates: ScoredArchetype[] = [
+    {
       id: 'final-boss',
       title: 'THE FINAL BOSS',
       subtitle: 'Server-Wide Raid Encounter',
@@ -568,27 +575,24 @@ function classifyArchetype(
       accentColor: '#FF5500',
       description:
         'Opponents check the lobby before knife round and immediately regret queuing. Relentless firepower paired with winning impact.',
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
-
-  if (topMap && topMapShare >= 0.44) {
-    const mapUpper = topMap.map.toUpperCase();
-    return {
+      score:
+        overview.kd >= 1.28 && overview.winRate >= 56 && profile.skillLevel >= 9
+          ? 85 + (overview.kd - 1.28) * 35 + (overview.winRate - 56) * 1.4
+          : 0,
+    },
+    {
       id: 'map-merchant',
-      title: `${mapUpper} MERCHANT`,
+      title: `${(topMap?.map ?? 'MIRAGE').toUpperCase()} MERCHANT`,
       subtitle: 'One-Map Specialist',
       badge: 'MAP ARCHITECT',
-      accentColor: topMap.accentColor,
-      description: `Why learn seven maps when you already own ${topMap.map}? You know every pixel line-up, timing, and pre-fire angle on the server.`,
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
-
-  if (lateNightShare >= 0.3 || (timeOfDay.dangerZone?.id === 'latenight' && (lateNight?.matches ?? 0) >= 6)) {
-    return {
+      accentColor: topMap?.accentColor ?? '#FF8A33',
+      description: `Why learn seven maps when you already own ${topMap?.map ?? 'Mirage'}? You know every pixel line-up, timing, and pre-fire angle on the server.`,
+      score:
+        topMap && topMapShare >= 0.44 && overview.matches >= 4
+          ? 74 + (topMapShare - 0.44) * 90
+          : 0,
+    },
+    {
       id: 'midnight-gambler',
       title: 'MIDNIGHT GAMBLER',
       subtitle: 'After-Hours Elo Chaser',
@@ -596,54 +600,151 @@ function classifyArchetype(
       accentColor: '#FF3B5C',
       description:
         'You told yourself "one last win before bed" three hours ago. High-variance 2 AM lobbies are where your legend was forged.',
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
-
-  if (overview.hsPercent >= 56) {
-    return {
+      score:
+        (lateNight?.matches ?? 0) >= 6 &&
+        (lateNightShare >= 0.3 || timeOfDay.dangerZone?.id === 'latenight')
+          ? 70 + lateNightShare * 60 + (timeOfDay.dangerZone?.id === 'latenight' ? 14 : 0)
+          : 0,
+    },
+    {
       id: 'headshot-machine',
       title: 'HEADSHOT MACHINE',
       subtitle: 'Crosshair Placement Purist',
       badge: 'TAP SURGEON',
       accentColor: '#B8FF3B',
       description: `A lethal ${overview.hsPercent}% headshot rate. Why spray body shots when first-bullet accuracy ends the duel instantly?`,
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
-
-  if ((overview.hasAdrData && overview.adr >= 88) || multiKillRate >= 0.95) {
-    return {
+      score: overview.hsPercent >= 56 ? 62 + (overview.hsPercent - 56) * 2.2 : 0,
+    },
+    {
+      id: 'awp-turret',
+      title: 'BODY-SHOT TURRET',
+      subtitle: 'Big Green & Spray Merchant',
+      badge: 'CHEST SEEKER',
+      accentColor: '#F5B841',
+      description: `${overview.kd.toFixed(2)} K/D with only ${overview.hsPercent}% headshots. Heads are overrated when AWP chest tags and disciplined sprays drop everyone anyway.`,
+      score:
+        overview.kd >= 1.1 && overview.hsPercent > 0 && overview.hsPercent <= 39
+          ? 64 + (39 - overview.hsPercent) * 1.8 + (overview.kd - 1.1) * 20
+          : 0,
+    },
+    {
+      id: 'stat-padder',
+      title: 'K/D MERCHANT',
+      subtitle: 'Top Frag, Red History',
+      badge: 'UNCARRYABLE LOBBIES',
+      accentColor: '#C084FC',
+      description: `Posting a ${overview.kd.toFixed(2)} K/D while stuck at a ${overview.winRate}% win rate. Either your teammates are allergic to trading or you love saving for next round.`,
+      score:
+        overview.kd >= 1.14 && overview.winRate <= 48
+          ? 62 + (overview.kd - 1.14) * 35 + (48 - overview.winRate) * 2.1
+          : 0,
+    },
+    {
       id: 'entry-demon',
       title: 'ENTRY DEMON',
       subtitle: 'First Contact Disruptor',
       badge: 'SPACE CREATOR',
       accentColor: '#FF5500',
       description:
-        'First into the site, first to crack the defense open. Your multi-kill bursts and raw damage output turn stalemates into rounds.',
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
-
-  if (streaks.longestWin >= 6 || overview.winRate >= 55) {
-    return {
+        'First into the site, first to crack the defense open. Relentless damage output and multi-kill bursts turn stalemates into round wins.',
+      score:
+        (overview.hasAdrData && overview.adr >= 91 && overview.kr >= 0.77) ||
+        multiKillRate >= 1.55
+          ? 56 +
+            (overview.hasAdrData ? Math.max(0, overview.adr - 91) * 1.4 : 0) +
+            Math.max(0, multiKillRate - 1.55) * 16
+          : 0,
+    },
+    {
+      id: 'highlight-hunter',
+      title: 'HIGHLIGHT HUNTER',
+      subtitle: 'Clip-Reel Machine',
+      badge: 'MULTI-KILL DEMON',
+      accentColor: '#FF8A33',
+      description: `${overview.quadroKills.toLocaleString()} 4Ks and ${overview.pentaKills.toLocaleString()} Aces—you do not settle for single trades when an entire site execute can be shut down.`,
+      score:
+        bigMultiRate >= 0.48 || (overview.pentaKills >= 3 && overview.matches <= 200)
+          ? 58 + bigMultiRate * 26 + Math.min(20, overview.pentaKills * 4)
+          : 0,
+    },
+    {
+      id: 'chaos-agent',
+      title: 'CHAOS AGENT',
+      subtitle: '30-Bomb or 6-18 Coin Flip',
+      badge: 'MAX VARIANCE',
+      accentColor: '#FF3B5C',
+      description:
+        'No one—not even you—knows which version of you loads into the server tonight. Peak highs, brutal spirals, zero boring games.',
+      score:
+        traits.consistency <= 44 || streaks.longestLoss >= 6
+          ? 54 +
+            Math.min(18, Math.max(0, 44 - traits.consistency) * 1.1) +
+            Math.min(14, Math.max(0, streaks.longestLoss - 5) * 3)
+          : 0,
+    },
+    {
+      id: 'mvp-magnet',
+      title: 'MVP MAGNET',
+      subtitle: 'Round-Winning Closer',
+      badge: 'STAR PLAYER',
+      accentColor: '#FFB800',
+      description: `Averaging ${mvpRate.toFixed(1)} MVPs per match (${overview.mvps.toLocaleString()} total). When rounds get decided, your name owns the banner.`,
+      score: mvpRate >= 3.3 ? 55 + (mvpRate - 3.3) * 16 : 0,
+    },
+    {
       id: 'ice-cold-closer',
       title: 'ICE-COLD CLOSER',
       subtitle: 'High-Leverage Winner',
       badge: 'CLUTCH GENE',
       accentColor: '#FFB800',
-      description:
-        'Scoreboards do not tell the whole story—converting key rounds and closing out tight overtime maps is your signature.',
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
-
-  if (overview.assists >= overview.matches * 4.5 && overview.kd < 1.08) {
-    return {
+      description: `A ${overview.winRate}% win rate with a ${streaks.longestWin}-match heater. Converting tight late rounds and overtime maps is your signature.`,
+      score:
+        overview.winRate >= 54 && streaks.longestWin >= 6
+          ? 57 + (overview.winRate - 54) * 1.8 + (streaks.longestWin - 6) * 2.5
+          : 0,
+    },
+    {
+      id: 'duo-merchant',
+      title: 'POWER DUO',
+      subtitle: 'Two-Man Wrecking Crew',
+      badge: 'SYNERGY LOCK',
+      accentColor: '#3FE08C',
+      description: `You and ${social.bestDuo?.nickname ?? 'your duo'} hit a ${social.bestDuo?.winRate ?? overview.winRate}% win rate together. Why trust randoms when two-man chemistry farms Elo?`,
+      score:
+        !social.isSoloWarrior &&
+        social.bestDuo &&
+        social.bestDuo.matches >= 8 &&
+        social.bestDuo.winRate >= 58
+          ? 58 + (social.bestDuo.winRate - 58) * 1.5 + Math.min(12, social.bestDuo.matches * 0.4)
+          : 0,
+    },
+    {
+      id: 'lone-wolf',
+      title: 'LONE WOLF',
+      subtitle: 'Solo Queue Climber',
+      badge: 'NO STACK NEEDED',
+      accentColor: '#38BDF8',
+      description: `Zero regular stack, ${overview.winRate}% win rate, and ${overview.kd.toFixed(2)} K/D. You queue solo into four strangers and still find a way to win.`,
+      score:
+        social.isSoloWarrior && overview.winRate >= 51 && overview.kd >= 1.05
+          ? 52 +
+            Math.min(9, (overview.winRate - 51) * 0.9) +
+            Math.min(6, (overview.kd - 1.05) * 15)
+          : 0,
+    },
+    {
+      id: 'map-nomad',
+      title: 'MAP POOL NOMAD',
+      subtitle: 'Every Veto, Every Site',
+      badge: '7-MAP FLEX',
+      accentColor: '#3FE08C',
+      description: `${activeMaps} maps in active rotation with no crutch pick. Captains love queuing with you because you never force a veto.`,
+      score:
+        activeMaps >= 6 && topMapShare <= 0.27 && traits.versatility >= 80
+          ? 52 + (activeMaps - 5) * 3 + (0.28 - topMapShare) * 35
+          : 0,
+    },
+    {
       id: 'unsung-anchor',
       title: 'UNSUNG ANCHOR',
       subtitle: 'Utility & Site Foundation',
@@ -651,19 +752,33 @@ function classifyArchetype(
       accentColor: '#38BDF8',
       description:
         'Flash assists, solo site holds, and selfless trades. Your teammates get the highlight clips because you set up the entire round.',
-      traits,
-      highlights: highlights.slice(0, 3),
-    };
-  }
+      score:
+        assistRate >= 4.5 && overview.kd < 1.08
+          ? 60 + (assistRate - 4.5) * 10 + (1.08 - overview.kd) * 25
+          : 0,
+    },
+    {
+      id: 'ranked-grinder',
+      title: 'RANKED GRINDER',
+      subtitle: 'Relentless Queue Veteran',
+      badge: 'IRON MENTAL',
+      accentColor: '#FF5500',
+      description:
+        'Win streak or tilt spiral, you stay locked in and hit Accept again. Consistency and pure rep volume keep your Elo moving.',
+      score: 45,
+    },
+  ];
+
+  candidates.sort((a, b) => b.score - a.score);
+  const winner = candidates[0];
 
   return {
-    id: 'ranked-grinder',
-    title: 'RANKED GRINDER',
-    subtitle: 'Relentless Queue Veteran',
-    badge: 'IRON MENTAL',
-    accentColor: '#FF5500',
-    description:
-      'Win streak or tilt spiral, you stay locked in and hit Accept again. Consistency and pure rep volume keep your Elo climbing.',
+    id: winner.id,
+    title: winner.title,
+    subtitle: winner.subtitle,
+    badge: winner.badge,
+    accentColor: winner.accentColor,
+    description: winner.description,
     traits,
     highlights: highlights.slice(0, 3),
   };

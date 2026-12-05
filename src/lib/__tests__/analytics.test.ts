@@ -334,3 +334,94 @@ test('safeNum strips commas, normalizeTimestampMs parses ISO strings, and mergeL
   assert.equal(merged.maps[0].matches, 200);
   assert.equal(merged.maps[0].avgAdr, 90.2);
 });
+
+test('16-archetype classifier assigns varied archetypes without over-triggering entry-demon', () => {
+  const mapCycle = ['Mirage', 'Inferno', 'Ancient', 'Nuke', 'Anubis', 'Dust II', 'Vertigo'];
+  const buildSample = (count: number, overrides: (i: number) => Partial<NormalizedMatch>) =>
+    Array.from({ length: count }, (_, i) =>
+      makeMatch({
+        matchId: `arch-${i}`,
+        map: mapCycle[i % mapCycle.length],
+        won: i % 2 === 0,
+        adr: 82,
+        hsPercent: 48,
+        mvps: 2,
+        tripleKills: 1,
+        quadroKills: 0,
+        pentaKills: 0,
+        ...overrides(i),
+      })
+    );
+
+  // 1. Body-Shot Turret (AWP/spray profile: high K/D, low HS%)
+  const awp = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: { ...BASE_PROFILE, skillLevel: 8 },
+    matches: buildSample(21, (i) => ({
+      kills: 21,
+      deaths: 17,
+      kd: 1.24,
+      headshots: 7,
+      hsPercent: 33,
+      adr: 86,
+      won: i % 2 === 0,
+    })),
+  });
+  assert.equal(awp.archetype.id, 'awp-turret');
+
+  // 2. K/D Merchant (high K/D + 89 ADR despite losing record)
+  const kdMerchant = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: { ...BASE_PROFILE, skillLevel: 7 },
+    matches: buildSample(21, (i) => ({
+      kills: 22,
+      deaths: 18,
+      kd: 1.22,
+      adr: 89,
+      won: i % 7 < 3, // 9 of 21 won (42.9% WR) without an artificial 12-loss streak
+    })),
+  });
+  assert.equal(kdMerchant.archetype.id, 'stat-padder');
+
+  // 3. Map Pool Nomad (balanced 7-map pool, solid win rate, moderate ADR)
+  const nomad = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: { ...BASE_PROFILE, skillLevel: 7 },
+    matches: buildSample(21, () => ({
+      kills: 18,
+      deaths: 17,
+      kd: 1.06,
+      adr: 81,
+      headshots: 9,
+      hsPercent: 49,
+    })),
+  });
+  assert.equal(nomad.archetype.id, 'map-nomad');
+
+  // 4. Entry Demon (truly elite ADR + K/R)
+  const entry = computeWrappedAnalytics({
+    source: 'live',
+    range: '50',
+    profile: { ...BASE_PROFILE, skillLevel: 8 },
+    matches: buildSample(21, (i) => ({
+      kills: 24,
+      deaths: 19,
+      rounds: 24,
+      kd: 1.26,
+      kr: 1.0,
+      adr: 103,
+      hsPercent: 48,
+      won: i % 2 === 0,
+    })),
+  });
+  assert.equal(entry.archetype.id, 'entry-demon');
+
+  // 5. All 4 demo profiles keep their intended signature archetypes
+  assert.equal(getDemoWrappedData('s1mple_demo', '100').archetype.id, 'final-boss');
+  assert.equal(getDemoWrappedData('MirageMerchant', '100').archetype.id, 'map-merchant');
+  assert.equal(getDemoWrappedData('MidnightTilter', '100').archetype.id, 'midnight-gambler');
+  assert.equal(getDemoWrappedData('SupportAnchor', '100').archetype.id, 'unsung-anchor');
+});
