@@ -254,28 +254,7 @@ function computeMaps(matches: NormalizedMatch[]): WrappedData['maps'] {
     };
   });
 
-  list.sort((a, b) => b.matches - a.matches || b.winRate - a.winRate);
-
-  const mostPlayed = list[0] ?? null;
-  const eligible = list.filter((m) => m.matches >= 3);
-  const pool = eligible.length > 0 ? eligible : list;
-
-  const byBest = [...pool].sort(
-    (a, b) => b.winRate - a.winRate || b.avgKd - a.avgKd || b.matches - a.matches
-  );
-  const bestMap = byBest[0] ?? null;
-
-  const byWorst = [...pool].sort(
-    (a, b) => a.winRate - b.winRate || a.avgKd - b.avgKd || b.matches - a.matches
-  );
-  const worstMap = byWorst.find((m) => m.map !== bestMap?.map) ?? null;
-
-  return {
-    list,
-    mostPlayed,
-    bestMap,
-    worstMap,
-  };
+  return summarizeMapList(list);
 }
 
 function summarizeMapList(list: MapSummary[]): WrappedData['maps'] {
@@ -290,8 +269,17 @@ function summarizeMapList(list: MapSummary[]): WrappedData['maps'] {
 
   const sorted = [...list].sort((a, b) => b.matches - a.matches || b.winRate - a.winRate);
   const mostPlayed = sorted[0] ?? null;
-  const eligible = sorted.filter((m) => m.matches >= 3);
-  const pool = eligible.length > 0 ? eligible : sorted;
+  const totalMatches = sorted.reduce((s, m) => s + m.matches, 0);
+  const minSample = Math.max(3, Math.min(20, Math.floor(totalMatches * 0.03)));
+
+  const scaledEligible = sorted.filter((m) => m.matches >= minSample);
+  const baseEligible = sorted.filter((m) => m.matches >= 3);
+  const pool =
+    scaledEligible.length > 0
+      ? scaledEligible
+      : baseEligible.length > 0
+        ? baseEligible
+        : sorted;
 
   const byBest = [...pool].sort(
     (a, b) => b.winRate - a.winRate || b.avgKd - a.avgKd || b.matches - a.matches
@@ -299,7 +287,7 @@ function summarizeMapList(list: MapSummary[]): WrappedData['maps'] {
   const bestMap = byBest[0] ?? null;
 
   const byWorst = [...pool].sort(
-    (a, b) => a.winRate - b.winRate || a.avgKd - a.avgKd || b.matches - a.matches
+    (a, b) => a.winRate - b.winRate || a.avgKd - b.avgKd || b.matches - a.matches
   );
   const worstMap = byWorst.find((m) => m.map !== bestMap?.map) ?? null;
 

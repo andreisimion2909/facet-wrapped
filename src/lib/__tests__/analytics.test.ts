@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeWrappedAnalytics, normalizeTimestampMs, safeNum } from '../analytics';
 import { getDemoWrappedData, isDemoNickname } from '../demo-data';
+import { buildLifetimeAggregate } from '../faceit-api';
 import { normalizeMapName } from '../maps';
 import type { NormalizedMatch, PlayerProfile } from '@/types/wrapped';
 
@@ -185,4 +186,84 @@ test('all-time range uses full career lifetimeAggregate totals and avoids worstM
   assert.equal(result.maps.list.length, 2);
   assert.equal(result.maps.mostPlayed?.matches, 600);
   assert.notEqual(result.maps.worstMap?.map, result.maps.bestMap?.map);
+});
+
+test('buildLifetimeAggregate ignores cumulative Total Headshots % sum and scales minSample on large careers', () => {
+  const aggWithAvg = buildLifetimeAggregate({
+    lifetime: {
+      Matches: '1079',
+      Wins: '507',
+      'Win Rate %': '47',
+      'Average Headshots %': '42',
+      'Total Headshots %': '45638',
+      'Average K/D Ratio': '1.14',
+      ADR: '87.3',
+    },
+    segments: [
+      {
+        type: 'Map',
+        mode: '5v5',
+        label: 'de_mirage',
+        stats: {
+          Matches: '400',
+          Wins: '220',
+          'Average Headshots %': '44',
+          'Total Headshots %': '17600',
+          Kills: '7200',
+          Deaths: '6400',
+        },
+      },
+      {
+        type: 'Map',
+        mode: '5v5',
+        label: 'de_overpass',
+        stats: {
+          Matches: '3',
+          Wins: '2',
+          'Average Headshots %': '40',
+          Kills: '50',
+          Deaths: '45',
+        },
+      },
+      {
+        type: 'Map',
+        mode: '5v5',
+        label: 'de_inferno',
+        stats: {
+          Matches: '200',
+          Wins: '80',
+          'Average Headshots %': '41',
+          Kills: '3100',
+          Deaths: '3000',
+        },
+      },
+    ],
+  });
+
+  assert.ok(aggWithAvg);
+  assert.equal(aggWithAvg.hsPercent, 42);
+  assert.equal(aggWithAvg.maps[0].avgHsPercent <= 100, true);
+
+  // Even if Average Headshots % is missing, dividing Total Headshots % by Matches yields ~42.3 instead of 45638
+  const aggTotalOnly = buildLifetimeAggregate({
+    lifetime: {
+      Matches: '1079',
+      Wins: '507',
+      'Total Headshots %': '45638',
+    },
+    segments: [],
+  });
+  assert.ok(aggTotalOnly);
+  assert.equal(aggTotalOnly.hsPercent, 42.3);
+
+  // A 3-match Overpass sample with 66.7% WR should not beat 400-match Mirage in a 1079-match career
+  const wrapped = computeWrappedAnalytics({
+    source: 'live',
+    range: 'all',
+    profile: BASE_PROFILE,
+    matches: [makeMatch({ matchId: 'm-1' })],
+    lifetimeAggregate: aggWithAvg,
+  });
+  assert.equal(wrapped.maps.bestMap?.map, 'Mirage');
+  assert.equal(wrapped.overview.hsPercent, 42);
 });

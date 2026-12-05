@@ -184,7 +184,53 @@ function normalizeFaceitMatch(raw: Record<string, unknown>, idx: number): Normal
   };
 }
 
-function buildLifetimeAggregate(
+function parsePercentageField(
+  rawAvgCandidates: unknown[],
+  rawTotal: unknown,
+  matches: number,
+  headshots = 0,
+  kills = 0
+): number {
+  for (const candidate of rawAvgCandidates) {
+    const val = safeNum(candidate as string);
+    if (val > 0 && val <= 100) {
+      return Math.round(val * 10) / 10;
+    }
+  }
+  if (kills > 0 && headshots > 0) {
+    return Math.min(100, Math.round((headshots / kills) * 1000) / 10);
+  }
+  const total = safeNum(rawTotal as string);
+  if (total > 0 && matches > 0) {
+    return Math.min(100, Math.max(0, Math.round((total / matches) * 10) / 10));
+  }
+  return 0;
+}
+
+function parseRatioField(
+  rawAvg: unknown,
+  rawSumOrVal: unknown,
+  numerator: number,
+  denominator: number,
+  matches: number,
+  maxSane: number
+): number {
+  const avg = safeNum(rawAvg as string);
+  if (avg > 0 && avg <= maxSane) {
+    return Math.round(avg * 100) / 100;
+  }
+  if (denominator > 0 && numerator > 0) {
+    return Math.round((numerator / denominator) * 100) / 100;
+  }
+  const raw = safeNum(rawSumOrVal as string);
+  if (raw > 0) {
+    if (raw <= maxSane) return Math.round(raw * 100) / 100;
+    if (matches > 0) return Math.round((raw / matches) * 100) / 100;
+  }
+  return 0;
+}
+
+export function buildLifetimeAggregate(
   statsPayload: FaceitLifetimeStatsResponse | null
 ): LifetimeAggregate | undefined {
   if (!statsPayload) return undefined;
@@ -253,11 +299,20 @@ function buildLifetimeAggregate(
     const quadro = safeNum(st['Quadro Kills'] as string);
     const penta = safeNum(st['Penta Kills'] as string);
     const adr = safeNum(st['ADR'] as string);
-    const hsPct = safeNum(
-      (st['Average Headshots %'] ?? st['Headshots %'] ?? st['Total Headshots %']) as string
+    const hsPct = parsePercentageField(
+      [st['Average Headshots %'], st['Average Headshot %'], st['Headshots %']],
+      st['Total Headshots %'],
+      matches,
+      headshots,
+      kills
     );
-    const avgKd = safeNum(
-      (st['Average K/D Ratio'] ?? st['K/D Ratio']) as string
+    const avgKd = parseRatioField(
+      st['Average K/D Ratio'],
+      st['K/D Ratio'],
+      kills,
+      deaths,
+      matches,
+      10
     );
 
     segMatches += matches;
@@ -374,18 +429,32 @@ function buildLifetimeAggregate(
   const quadroKills = safeNum(lt['Quadro Kills'] as string) || segQuadro;
   const pentaKills = safeNum(lt['Penta Kills'] as string) || segPenta;
 
-  const kd =
-    safeNum((lt['Average K/D Ratio'] ?? lt['K/D Ratio']) as string) ||
-    (deaths > 0 ? Math.round((kills / deaths) * 100) / 100 : 0);
-  const kr =
-    safeNum((lt['Average K/R Ratio'] ?? lt['K/R Ratio']) as string) ||
-    (rounds > 0 ? Math.round((kills / rounds) * 100) / 100 : 0);
+  const kd = parseRatioField(
+    lt['Average K/D Ratio'],
+    lt['K/D Ratio'],
+    kills,
+    deaths,
+    matches,
+    10
+  );
+  const kr = parseRatioField(
+    lt['Average K/R Ratio'],
+    lt['K/R Ratio'],
+    kills,
+    rounds,
+    matches,
+    5
+  );
   const adr =
     safeNum(lt['ADR'] as string) ||
     (segAdrMatches > 0 ? Math.round((segAdrWeighted / segAdrMatches) * 10) / 10 : 0);
-  const hsPercent =
-    safeNum((lt['Average Headshot %'] ?? lt['Total Headshots %']) as string) ||
-    (kills > 0 && headshots > 0 ? Math.round((headshots / kills) * 1000) / 10 : 0);
+  const hsPercent = parsePercentageField(
+    [lt['Average Headshots %'], lt['Average Headshot %'], lt['Headshots %']],
+    lt['Total Headshots %'],
+    matches,
+    headshots,
+    kills
+  );
   const longestWinStreak = safeNum(lt['Longest Win Streak'] as string);
 
   return {
@@ -636,8 +705,12 @@ export async function fetchFaceitWrapped(
       matches: safeNum(lt['Matches'] as string),
       wins: safeNum(lt['Wins'] as string),
       winRate: safeNum(lt['Win Rate %'] as string),
-      kd: safeNum(lt['Average K/D Ratio'] as string),
-      hsPercent: safeNum(lt['Average Headshot %'] as string),
+      kd: parseRatioField(lt['Average K/D Ratio'], lt['K/D Ratio'], 0, 0, safeNum(lt['Matches'] as string), 10),
+      hsPercent: parsePercentageField(
+        [lt['Average Headshots %'], lt['Average Headshot %'], lt['Headshots %']],
+        lt['Total Headshots %'],
+        safeNum(lt['Matches'] as string)
+      ),
       longestWinStreak: safeNum(lt['Longest Win Streak'] as string),
     },
     lifetimeAggregate,
